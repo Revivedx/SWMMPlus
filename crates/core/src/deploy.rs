@@ -510,9 +510,9 @@ impl Manager {
                 out_dir.clone(),
             )
         };
-        let unpacker = unpacker
-            .with_text_override("LayoutMsg/Title_00", "0005", "SWMM Enabled")
-            .without_version_files();
+        // (no "SWMM Enabled" on the title screen: that label is the DLC menu's entry, which it still opened; Savage
+        // Wind's own title shows the mods in its footer instead)
+        let unpacker = unpacker.without_version_files();
         log::info!("Applying changes");
         let rstb_updates = unpacker.unpack()?;
         let game = crate::savage_wind::current_game_files(&settings).ok();
