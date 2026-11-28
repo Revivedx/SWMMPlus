@@ -59,8 +59,9 @@ impl Logger {
     }
 
     pub fn set_file(&self, file: PathBuf) {
+        // (the last run's log stays as log.prev.txt, so a problem met before restarting can still be sent)
         if file.exists() {
-            std::fs::remove_file(&file).unwrap();
+            let _ = std::fs::rename(&file, file.with_file_name("log.prev.txt"));
         }
         self.file.set(file).unwrap_or(());
     }
@@ -81,7 +82,8 @@ impl log::Log for Logger {
     }
 
     fn log(&self, record: &Record) {
-        if !record.target().starts_with("uk") {
+        // (the mod tools' crates, uk_*, and SWMM+'s own, swmm_*: what led to a problem is in the log too)
+        if !record.target().starts_with("uk") && !record.target().starts_with("swmm") {
             return;
         }
         let mut buf;
@@ -114,7 +116,8 @@ impl log::Log for Logger {
                 record.args()
             )
             .expect("Failed to write to log");
-            if text.lines().count() > 1024 {
+            // (written as it goes: a warning or an error at once, the rest every 256 lines, all of it on exit)
+            if record.level() <= log::Level::Warn || text.lines().count() > 256 {
                 drop(text);
                 self.save_log();
             }
