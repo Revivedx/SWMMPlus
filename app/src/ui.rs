@@ -148,6 +148,7 @@ pub enum Message {
     SaveSettings,
     SelectAlso(usize),
     SelectFile,
+    SelectFolder,
     SelectOnly(usize),
     SelectThrough(usize),
     SetFocus(FocusedPane),

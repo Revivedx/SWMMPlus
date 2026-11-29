@@ -52,6 +52,7 @@
   "Intro_Message": "# SWMM에 오신 것을 환영합니다\n\nSWMM은 **Savage Wind**용 *브레스 오브 더 와일드* 모드를 설치, 병합, 로드합니다.\n\n1. **설정**을 열고 SWMM이 `savagewind.exe`와 게임 파일을 찾았는지 확인하세요. **Savage Wind 감지**로 자동 입력할 수 있습니다.\n2. `.zip`, `.7z`, `.rar`, `.bnp` 파일을 창으로 끌어 놓거나 **둘러보기** 페이지에서 다운로드해 모드를 설치하세요.\n3. **플레이**를 누르면 SWMM이 모드를 병합하고 Savage Wind를 시작합니다.\n\nSavage Wind를 따로 실행해도 모드가 로드됩니다. **설정**에서 끌 수 있습니다.",
   "Menu_File": "파일",
   "Menu_File_Open": "Mod 열기…",
+  "Menu_File_OpenFolder": "모드 폴더 설치…",
   "Menu_Help": "도움말",
   "Menu_Help_About": "정보",
   "Menu_Tools": "도구",

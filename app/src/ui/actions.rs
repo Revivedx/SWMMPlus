@@ -248,6 +248,20 @@ impl App {
                         self.do_task(move |core| jobs::open_mod(&core, &first, None));
                     }
                 }
+                Message::SelectFolder => {
+                    // (mods that are folders: a file dialog can't pick them, and dropping one doesn't work everywhere,
+                    // as on the Steam Deck)
+                    if let Some(mut paths) = rfd::FileDialog::new()
+                        .set_title("Mod_Select_Title".localize())
+                        .pick_folders()
+                        .filter(|p| !p.is_empty())
+                    {
+                        let first = paths.remove(0);
+                        self.install_queue.extend(paths);
+                        self.error_queue.clear();
+                        self.do_task(move |core| jobs::open_mod(&core, &first, None));
+                    }
+                }
                 Message::OpenMod(path) => {
                     let core = self.core.clone();
                     let meta = self.meta_input.take();

@@ -52,6 +52,7 @@
   "Intro_Message": "# 欢迎使用 SWMM\n\nSWMM 为 **Savage Wind** 安装、合并并加载《旷野之息》模组。\n\n1. 打开**设置**，确认 SWMM 已找到 `savagewind.exe` 和游戏文件。点击**检测 Savage Wind**可自动填写。\n2. 把 `.zip`、`.7z`、`.rar` 或 `.bnp` 文件拖到窗口中安装模组，或在**发现**页面下载。\n3. 点击**开始游戏**，SWMM 会合并模组并启动 Savage Wind。\n\n单独启动 Savage Wind 时也会加载模组，可在**设置**中关闭。",
   "Menu_File": "文件",
   "Menu_File_Open": "打开模组…",
+  "Menu_File_OpenFolder": "安装模组文件夹…",
   "Menu_Help": "帮助",
   "Menu_Help_About": "关于",
   "Menu_Tools": "工具",

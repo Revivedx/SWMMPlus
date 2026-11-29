@@ -52,6 +52,7 @@
   "Intro_Message": "# SWMMへようこそ\n\nSWMMは**Savage Wind**向けの『ブレス オブ ザ ワイルド』Modをインストール、統合、読み込みします。\n\n1. **設定**を開き、SWMMが`savagewind.exe`とゲームファイルを見つけたか確認します。**Savage Windを検出**で自動入力できます。\n2. `.zip`、`.7z`、`.rar`、`.bnp`ファイルをウィンドウにドラッグするか、**探す**ページからダウンロードしてModをインストールします。\n3. **プレイ**を押すと、SWMMがModを統合してSavage Windを起動します。\n\nSavage Windを単体で起動してもModが読み込まれます。**設定**でオフにできます。",
   "Menu_File": "ファイル",
   "Menu_File_Open": "Mod を開く…",
+  "Menu_File_OpenFolder": "Modフォルダーをインストール…",
   "Menu_Help": "ヘルプ",
   "Menu_Help_About": "バージョン情報",
   "Menu_Tools": "ツール",

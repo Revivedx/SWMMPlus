@@ -52,6 +52,7 @@
   "Intro_Message": "# Welkom bij SWMM\n\nSWMM installeert, combineert en laadt *Breath of the Wild*-mods voor **Savage Wind**.\n\n1. Open **Instellingen** en controleer of SWMM `savagewind.exe` en je spelbestanden heeft gevonden. **Savage Wind detecteren** vult ze automatisch in.\n2. Installeer mods door een `.zip`-, `.7z`-, `.rar`- of `.bnp`-bestand op het venster te slepen, of download ze op de pagina **Verkennen**.\n3. Druk op **Spelen**. SWMM combineert je mods en start Savage Wind ermee.\n\nJe mods laden ook als Savage Wind los wordt gestart. Dat kun je uitzetten in **Instellingen**.",
   "Menu_File": "Bestand",
   "Menu_File_Open": "Mod openen…",
+  "Menu_File_OpenFolder": "Modmap installeren…",
   "Menu_Help": "Help",
   "Menu_Help_About": "Over",
   "Menu_Tools": "Hulpmiddelen",

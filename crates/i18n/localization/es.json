@@ -53,6 +53,7 @@
   "Intro_Message": "# Bienvenido a SWMM\n\nSWMM instala, combina y carga mods de *Breath of the Wild* para **Savage Wind**.\n\n1. Abre **Ajustes** y comprueba que SWMM encontró `savagewind.exe` y los archivos del juego. **Detectar Savage Wind** los rellena solo.\n2. Instala mods arrastrando un archivo `.zip`, `.7z`, `.rar` o `.bnp` a la ventana, o descárgalos desde la página **Explorar**.\n3. Pulsa **Jugar**. SWMM combina tus mods e inicia Savage Wind con ellos.\n\nTus mods también se cargan al iniciar Savage Wind por separado. Puedes desactivarlo en **Ajustes**.",
   "Menu_File": "Archivo",
   "Menu_File_Open": "Abrir mod…",
+  "Menu_File_OpenFolder": "Abrir carpeta de mod…",
   "Menu_Help": "Ayuda",
   "Menu_Help_About": "Acerca de",
   "Menu_Tools": "Herramientas",
