@@ -1,0 +1,113 @@
+name: A mod fails with SWMM+
+description: A mod doesn't install, convert or deploy, or the game breaks once it's enabled.
+labels: ["mod-problem"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report! With the log, the mod's link and the error we can tell whether SWMM+'s converter
+        breaks the mod, or the mod itself doesn't work with Savage Wind.
+        **Never attach or link game files, keys, firmware or links to copies of the game**: issues with any of them
+        are removed. A link to the mod's public page (GameBanana, GitHub...) is what we need, not the mod file.
+
+        Reports without a log or without the mod's link get a `needs-info` label, and are closed after 24 hours if
+        nothing changes (you can reopen them any time).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I'm on the [latest SWMM+ release](https://github.com/Revivedx/SWMMPlus/releases) and the [latest Savage Wind release](https://github.com/Revivedx/SavageWindRecomp/releases), and it still happens.
+          required: true
+        - label: I searched the [existing issues](https://github.com/Revivedx/SWMMPlus/issues?q=is%3Aissue) and this mod isn't reported yet.
+          required: true
+  - type: input
+    id: versions
+    attributes:
+      label: SWMM+ and Savage Wind versions
+      description: SWMM+'s is shown in its About window; Savage Wind's on the title screen and the first line of `savagewind.log`.
+      placeholder: SWMM+ 1.0.1, Savage Wind 0.7.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: mod_link
+    attributes:
+      label: Link to the mod
+      description: The mod's public page, and the version or file you downloaded from it.
+      placeholder: https://gamebanana.com/mods/123456 (v2.1, file "ModName_Switch.bnp")
+    validations:
+      required: true
+  - type: dropdown
+    id: mod_platform
+    attributes:
+      label: What the mod was made for
+      description: Shown on the mod's page, or by SWMM+ when you install it.
+      options:
+        - "Switch"
+        - "Wii U / Cemu (SWMM+ converts it)"
+        - "I don't know"
+    validations:
+      required: true
+  - type: dropdown
+    id: when
+    attributes:
+      label: When it fails
+      options:
+        - "Installing or converting the mod in SWMM+"
+        - "Applying / deploying the mods in SWMM+"
+        - "The game crashes or doesn't start with the mod enabled"
+        - "In the game: something looks or behaves wrong with the mod enabled"
+    validations:
+      required: true
+  - type: dropdown
+    id: alone
+    attributes:
+      label: With only this mod enabled
+      description: Disable every other mod in SWMM+, apply, and try again. It tells us whether two mods clash or this one alone fails.
+      options:
+        - "It still fails with only this mod enabled"
+        - "It only fails together with other mods (list them below)"
+        - "I didn't try"
+    validations:
+      required: true
+  - type: dropdown
+    id: elsewhere
+    attributes:
+      label: Does the mod work where it was made for?
+      description: On Cemu for a Wii U mod, on the Switch or another emulator for a Switch mod. If it does, the converter or Savage Wind is the likely cause.
+      options:
+        - "Yes, it works there"
+        - "No, it fails there too"
+        - "I don't know"
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: The error, and how to make it happen again
+      description: >-
+        The error message SWMM+ or the game showed (a screenshot is fine), what you expected, what happened instead,
+        and the steps. If it only fails together with other mods, list them here with their links and load order.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        Drag the files here. **SWMM+'s log** is always needed: `log.txt` in `%APPDATA%\SWMM\` on Windows,
+        `~/.config/SWMM/` on Linux, or the `config` folder next to SWMM+ if you run it with `--portable`. SWMM+ starts
+        a new one each run and keeps the last run's as `log.prev.txt`, so if you restarted it, send that one too.
+        **If the game fails, add `savagewind.log`** as well: on Windows next to savagewind.exe, on Linux in
+        ~/.local/share/savagewind/ (Options > Problem report makes a zip with it; that zip works too). Its `mods:`
+        lines show which mod each changed file came from.
+      placeholder: Drag log.txt (and savagewind.log or the problem report zip) here
+    validations:
+      required: true
+  - type: checkboxes
+    id: legal
+    attributes:
+      label: Before sending
+      options:
+        - label: This report contains no game files, keys, firmware or links to copies of the game, and links to the mod's page instead of attaching the mod.
+          required: true

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: The game breaks without any mod enabled
+    url: https://github.com/Revivedx/SavageWindRecomp/issues/new/choose
+    about: That's a Savage Wind bug, not a SWMM+ one. Report it on Savage Wind's tracker with savagewind.log.
+  - name: Savage Wind FAQ and known issues
+    url: https://github.com/Revivedx/SavageWindRecomp/blob/main/docs/FAQ.md
+    about: "Read this first: it covers where the logs are and the issues already known."
