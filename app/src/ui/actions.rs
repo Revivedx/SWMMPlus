@@ -262,6 +262,16 @@ impl App {
                         self.do_task(move |core| jobs::open_mod(&core, &first, None));
                     }
                 }
+                Message::InstallLink => self.install_link = Some(String::new()),
+                Message::InstallFromLink => {
+                    if let Some(url) = self.install_link.take().map(|u| u.trim().to_string()) {
+                        self.error_queue.clear();
+                        self.do_task(move |core| {
+                            let path = super::browser::download_link(&url)?;
+                            jobs::open_mod(&core, &path, None)
+                        });
+                    }
+                }
                 Message::OpenMod(path) => {
                     let core = self.core.clone();
                     let meta = self.meta_input.take();

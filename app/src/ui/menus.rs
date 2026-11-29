@@ -66,6 +66,9 @@ impl App {
         if menu_item(ui, Icon::Folder, &"Menu_File_OpenFolder".localize(), true) {
             self.do_update(Message::SelectFolder);
         }
+        if menu_item(ui, Icon::Download, &"Menu_File_OpenLink".localize(), true) {
+            self.do_update(Message::InstallLink);
+        }
         if self.core.settings().savage_wind.browse_gamebanana
             && menu_item(ui, Icon::Globe, &"SW_Page_Browse".localize(), true)
         {

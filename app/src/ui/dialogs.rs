@@ -203,6 +203,52 @@ impl App {
         }
     }
 
+    pub fn render_install_link(&mut self, ctx: &egui::Context) {
+        if self.install_link.is_none() {
+            return;
+        }
+        let mut close = false;
+        chrome::dialog(ctx, "installLinkDialog", Icon::Download, None, &"Link_Title".localize(), 460.0, |ui| {
+            ui.label("Link_Label".localize());
+            ui.add_space(6.0);
+            let url = self.install_link.as_mut().unwrap();
+            let response = ui.add(
+                egui::TextEdit::singleline(url)
+                    .hint_text("https://…/mod.zip")
+                    .desired_width(f32::INFINITY)
+                    .margin(Vec2::new(8.0, 5.0)),
+            );
+            response.request_focus();
+            let trimmed = url.trim();
+            let valid = trimmed.starts_with("https://") || trimmed.starts_with("http://");
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("Link_Notice".localize())
+                    .size(12.0)
+                    .color(visuals::palette(ui).muted),
+            );
+            let submit = valid && response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            chrome::dialog_buttons(ui, |ui| {
+                let ok = ui
+                    .add_enabled_ui(valid, |ui| {
+                        chrome::fancy_button(ui, Icon::Download, &"Browse_Install".localize(), 110.0, 30.0)
+                    })
+                    .inner;
+                if ok.clicked() || submit {
+                    self.do_update(Message::InstallFromLink);
+                }
+                if ui.add(egui::Button::new("Generic_Cancel".localize()).min_size(Vec2::new(80.0, 30.0))).clicked()
+                    || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                {
+                    close = true;
+                }
+            });
+        });
+        if close {
+            self.install_link = None;
+        }
+    }
+
     pub fn render_busy(&self, ctx: &egui::Context, _frame: &eframe::Frame) {
         if !self.busy.get() {
             return;

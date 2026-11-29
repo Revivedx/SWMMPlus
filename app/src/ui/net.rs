@@ -423,7 +423,8 @@ fn curl_parallel(curl: &Path, url: &str, total: u64, dest: &Path, done: &AtomicU
     Ok(())
 }
 
-pub fn download_file(url: &str, dest: &Path, done: &AtomicU64) -> Result<()> {
+/// `total` gets the size once the server tells it, for links whose size the mod's page doesn't give.
+pub fn download_file(url: &str, dest: &Path, done: &AtomicU64, total: &AtomicU64) -> Result<()> {
     done.store(0, Ordering::Relaxed);
     let curl = curl_program();
     let probed = curl.as_deref().and_then(|curl| curl_probe(curl, url));
@@ -443,6 +444,9 @@ pub fn download_file(url: &str, dest: &Path, done: &AtomicU64) -> Result<()> {
             ranges: false,
         }
     });
+    if let Some(size) = target.total.filter(|t| *t > 0) {
+        total.store(size, Ordering::Relaxed);
+    }
     let split = target.total.filter(|t| target.ranges && *t >= SEGMENT_MIN * 2);
 
     if let Some(curl) = curl {

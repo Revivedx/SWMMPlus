@@ -79,6 +79,15 @@ pub struct BrowseFile {
     pub description: String,
     pub downloads: u64,
     pub url: String,
+    /// A link the mod's page gives instead of a GameBanana file (its "alternate file sources"): the site it's on.
+    pub external: Option<String>,
+}
+
+/// A link on the mod's page that isn't a file SWMM+ can install (a torrent, the author's site...).
+#[derive(Debug, Clone)]
+pub struct BrowseLink {
+    pub description: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +101,7 @@ pub struct BrowseDetails {
     pub category: String,
     pub preview: Option<String>,
     pub files: Vec<BrowseFile>,
+    pub links: Vec<BrowseLink>,
     pub url: String,
     pub nsfw: bool,
 }
@@ -117,7 +127,7 @@ pub struct BrowserState {
     last_details: Option<BrowseDetails>,
     downloading: Option<String>,
     download_done: Arc<AtomicU64>,
-    download_total: u64,
+    download_total: Arc<AtomicU64>,
     download_started: Option<Instant>,
     thumbnails: HashMap<u64, Option<TextureHandle>>,
     blurred: HashMap<u64, TextureHandle>,
@@ -144,7 +154,7 @@ impl Default for BrowserState {
             last_details: None,
             downloading: None,
             download_done: Arc::new(AtomicU64::new(0)),
-            download_total: 0,
+            download_total: Default::default(),
             download_started: None,
             thumbnails: HashMap::new(),
             blurred: HashMap::new(),
@@ -408,10 +418,33 @@ fn fetch_details_uncached(id: u64) -> Result<BrowseDetails> {
                             url
                         }
                     },
+                    external: None,
                 })
-                .collect()
+                .collect::<Vec<_>>()
         })
         .unwrap_or_default();
+    // Big mods often have their real download on another site, which the page lists as "alternate file sources".
+    // Direct links to an archive install like a GameBanana file; the rest open in the browser.
+    let mut files = files;
+    let mut links = Vec::new();
+    for source in json.get("_aAlternateFileSources").and_then(Value::as_array).into_iter().flatten() {
+        let url = text_of(source, "url");
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            continue;
+        }
+        let description = text_of(source, "description");
+        match direct_file_name(&url) {
+            Some(name) => files.push(BrowseFile {
+                name,
+                size: 0,
+                description,
+                downloads: 0,
+                external: Some(host_of(&url)),
+                url,
+            }),
+            None => links.push(BrowseLink { description, url }),
+        }
+    }
     Ok(BrowseDetails {
         id,
         name: text_of(&json, "_sName"),
@@ -430,9 +463,45 @@ fn fetch_details_uncached(id: u64) -> Result<BrowseDetails> {
             .unwrap_or_default(),
         preview: preview_of(&json),
         files,
+        links,
         url: format!("https://gamebanana.com/mods/{id}"),
         nsfw: is_nsfw(&json),
     })
+}
+
+/// The site a link is on, without "www.".
+pub fn host_of(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host = host.rsplit('@').next().unwrap_or(host);
+    host.trim_start_matches("www.").to_lowercase()
+}
+
+/// The file name a link downloads, when it points straight at an archive or a BNP SWMM+ can install.
+pub fn direct_file_name(url: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next()?;
+    let last = path.split("://").nth(1)?.split('/').skip(1).last()?;
+    let name = percent_decode(last);
+    let ext = name.rsplit_once('.')?.1.to_lowercase();
+    (ext == "bnp" || swmm_core::import::ARCHIVE_EXTENSIONS.contains(&ext.as_str())).then_some(name)
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(byte) = u8::from_str_radix(&text[i + 1..i + 3], 16) {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 const NSFW_RATINGS: &[&str] = &["st", "sa", "sc", "ft", "lp", "pn", "nu"];
@@ -469,8 +538,11 @@ fn fetch_thumbnail(url: &str) -> Option<(ColorImage, ColorImage)> {
     Some((to_color_image(&image), to_color_image(&blur_image(&image))))
 }
 
-fn download(file: BrowseFile, done: &AtomicU64) -> Result<PathBuf> {
-    log::info!("Downloading {} from GameBanana", file.name);
+fn download(file: BrowseFile, done: &AtomicU64, total: &AtomicU64) -> Result<PathBuf> {
+    match &file.external {
+        Some(host) => log::info!("Downloading {} from {host} (linked on the GameBanana page)", file.name),
+        None => log::info!("Downloading {} from GameBanana", file.name),
+    }
     let name: String = file
         .name
         .chars()
@@ -478,7 +550,47 @@ fn download(file: BrowseFile, done: &AtomicU64) -> Result<PathBuf> {
         .collect();
     let path = swmm_core::util::get_temp_file()
         .with_file_name(if name.is_empty() { "download.zip".to_string() } else { name });
-    super::net::download_file(&file.url, &path, done).with_context(|| format!("Could not download {}", file.name))?;
+    super::net::download_file(&file.url, &path, done, total).with_context(|| format!("Could not download {}", file.name))?;
+    log::info!("Downloaded {}", path.display());
+    Ok(path)
+}
+
+/// Downloads a link pasted in File > Install from link…, showing its progress in the busy window.
+pub fn download_link(url: &str) -> Result<PathBuf> {
+    // (a link that doesn't name its file is taken for a zip: the archive's own header says what it really is)
+    let name = direct_file_name(url).unwrap_or_else(|| "download.zip".to_string());
+    let name: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+        .collect();
+    log::info!("Downloading {name} from {}", host_of(url));
+    let path = swmm_core::util::get_temp_file().with_file_name(&name);
+    let done = AtomicU64::new(0);
+    let total = AtomicU64::new(0);
+    let finished = std::sync::atomic::AtomicBool::new(false);
+    let started = Instant::now();
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !finished.load(Ordering::Relaxed) {
+                let got = done.load(Ordering::Relaxed);
+                let size = total.load(Ordering::Relaxed);
+                let elapsed = started.elapsed().as_secs_f64();
+                let mut text = format!("{} {name}: {}", "Link_Downloading".localize(), format_size(got));
+                if size > 0 {
+                    text.push_str(&format!(" / {} ({:.0}%)", format_size(size), got as f64 * 100.0 / size as f64));
+                }
+                if elapsed > 1.0 {
+                    text.push_str(&format!(", {}/s", format_size((got as f64 / elapsed) as u64)));
+                }
+                log::info!("PROGRESS{text}");
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        });
+        let result = super::net::download_file(url, &path, &done, &total);
+        finished.store(true, Ordering::Relaxed);
+        result
+    });
+    result.with_context(|| format!("Could not download {url}"))?;
     log::info!("Downloaded {}", path.display());
     Ok(path)
 }
@@ -519,7 +631,7 @@ fn source_info(details: &BrowseDetails) -> SourceInfo {
 fn render_download_progress(ui: &mut Ui, state: &BrowserState) {
     let palette = visuals::palette(ui);
     let done = state.download_done.load(Ordering::Relaxed);
-    let total = state.download_total.max(done);
+    let total = state.download_total.load(Ordering::Relaxed).max(done);
     let fraction = if total > 0 { done as f32 / total as f32 } else { 0.0 };
     let elapsed = state.download_started.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
     let speed = if elapsed > 0.5 { done as f64 / elapsed } else { 0.0 };
@@ -661,12 +773,13 @@ impl BrowserState {
     fn start_download(&mut self, file: BrowseFile, details: BrowseDetails) {
         self.downloading = Some(file.name.clone());
         self.download_done.store(0, Ordering::Relaxed);
-        self.download_total = file.size;
+        self.download_total.store(file.size, Ordering::Relaxed);
         self.download_started = Some(Instant::now());
         let tx = self.tx.clone();
         let done = self.download_done.clone();
+        let total = self.download_total.clone();
         std::thread::spawn(move || {
-            let result = download(file, &done).map(|path| (path, source_info(&details)));
+            let result = download(file, &done, &total).map(|path| (path, source_info(&details)));
             tx.send(BrowseEvent::Downloaded(result)).unwrap_or(());
         });
     }
@@ -1166,16 +1279,17 @@ fn render_details_body(ui: &mut Ui, state: &mut BrowserState) {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add(egui::Label::new(RichText::new(file.name.as_str()).color(palette.text)).truncate());
-                ui.label(
-                    RichText::new(format!(
+                let line = match &file.external {
+                    // (a link on the mod's page: its size isn't known until it downloads)
+                    Some(host) => format!("{} {host}", "Browse_LinkFrom".localize()),
+                    None => format!(
                         "{}  ·  {} {}",
                         format_size(file.size),
                         format_count(file.downloads),
                         "Browse_Downloads".localize()
-                    ))
-                    .size(12.0)
-                    .color(palette.muted),
-                );
+                    ),
+                };
+                ui.label(RichText::new(line).size(12.0).color(palette.muted));
                 if !file.description.is_empty() {
                     ui.add(egui::Label::new(RichText::new(file.description.as_str()).size(12.0).color(palette.muted)).wrap());
                 }
@@ -1197,10 +1311,49 @@ fn render_details_body(ui: &mut Ui, state: &mut BrowserState) {
             });
         ui.add_space(6.0);
     }
+    if !details.links.is_empty() {
+        ui.add_space(4.0);
+        ui.label(RichText::new("Browse_OtherLinks".localize()).size(13.0).strong().color(palette.muted));
+        ui.add_space(4.0);
+        for link in details.links.iter() {
+            let label = if link.description.is_empty() {
+                host_of(&link.url)
+            } else {
+                format!("{}  ({})", link.description, host_of(&link.url))
+            };
+            if ui.icon_text_button(label, Icon::External).on_hover_text(link.url.as_str()).clicked() {
+                open::that(&link.url).unwrap_or(());
+            }
+        }
+    }
     ui.add_space(10.0);
     if details.text.is_empty() {
         ui.label(RichText::new("SW_NoDescription".localize()).color(palette.muted));
     } else {
         ui.add(egui::Label::new(RichText::new(details.text.as_str()).color(palette.text)).wrap());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // GameBanana's "alternate file sources": a direct archive link installs, a torrent or a site opens in the browser.
+    #[test]
+    fn direct_links_are_told_from_pages() {
+        assert_eq!(
+            direct_file_name("https://archive.org/download/hdtextures_/HDTextures_botw_v1.0.rar").as_deref(),
+            Some("HDTextures_botw_v1.0.rar")
+        );
+        assert_eq!(
+            direct_file_name("https://example.com/files/My%20Mod%20v2.zip?dl=1").as_deref(),
+            Some("My Mod v2.zip")
+        );
+        assert_eq!(direct_file_name("https://example.com/mods/linkle.bnp").as_deref(), Some("linkle.bnp"));
+        assert_eq!(direct_file_name("https://archive.org/download/hdtextures_/hdtextures__archive.torrent"), None);
+        assert_eq!(direct_file_name("https://www.hdpacks.com"), None);
+        assert_eq!(direct_file_name("https://www.hdpacks.com/"), None);
+        assert_eq!(host_of("https://www.hdpacks.com"), "hdpacks.com");
+        assert_eq!(host_of("https://archive.org/download/x.rar"), "archive.org");
     }
 }

@@ -149,6 +149,8 @@ pub enum Message {
     SelectAlso(usize),
     SelectFile,
     SelectFolder,
+    InstallLink,
+    InstallFromLink,
     SelectOnly(usize),
     SelectThrough(usize),
     SetFocus(FocusedPane),
@@ -212,6 +214,7 @@ pub struct App {
     focused: FocusedPane,
     error: Option<anyhow_ext::Error>,
     new_profile: Option<String>,
+    install_link: Option<String>,
     confirm: Option<(Message, String)>,
     busy: Cell<bool>,
     show_about: bool,
@@ -289,6 +292,7 @@ impl App {
             focused: FocusedPane::None,
             error: None,
             new_profile: None,
+            install_link: None,
             confirm: None,
             show_about: false,
             show_licenses: false,
@@ -348,6 +352,7 @@ impl App {
             || self.show_about
             || self.show_licenses
             || self.new_profile.is_some()
+            || self.install_link.is_some()
             || self.meta_input.is_open()
             || self.changelog.is_some()
     }
@@ -442,6 +447,7 @@ impl eframe::App for App {
         self.render_error(ctx);
         self.render_confirm(ctx);
         self.render_new_profile(ctx);
+        self.render_install_link(ctx);
         self.render_about(ctx);
         self.render_licenses(ctx);
         self.render_option_picker(ctx);
