@@ -207,5 +207,15 @@
   "Icons_Use_Mod": "Usar los iconos del mod",
   "Icons_Title": "Iconos de botones",
   "Icons_Use_Mod_Check": "Usar los iconos de botones de este mod",
-  "Icons_Checkbox_Hint": "Desactivado: los iconos de Savage Wind, según tu teclado o mando. Aplica para ver el cambio."
+  "Icons_Checkbox_Hint": "Desactivado: los iconos de Savage Wind, según tu teclado o mando. Aplica para ver el cambio.",
+  "Update_Check": "Buscar actualizaciones",
+  "Update_Title": "Ya salió SWMM+ {version}",
+  "Update_Current": "Tienes SWMM+ {version}. Actualiza ahora para tener los arreglos de abajo.",
+  "Update_Restart": "SWMM+ descarga la nueva versión de GitHub, la comprueba, se cierra y se vuelve a abrir. Tus mods y tus ajustes se quedan.",
+  "Update_Now": "Actualizar ahora",
+  "Update_Later": "Más tarde",
+  "Update_None": "SWMM+ {version} es la última versión",
+  "Update_Done": "SWMM+ actualizado de {old} a {new}",
+  "Update_Setting": "Buscar actualizaciones",
+  "Update_Setting_Desc": "Buscar una versión nueva de SWMM+ en GitHub al abrirlo, y ofrecer actualizar."
 }

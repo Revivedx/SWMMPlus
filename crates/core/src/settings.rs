@@ -276,6 +276,8 @@ fn default_storage() -> PathBuf {
 pub struct SavageWindSettings {
     pub executable: Option<PathBuf>,
     pub browse_gamebanana: bool,
+    /// Look for a newer SWMM+ on GitHub when the window opens.
+    pub check_updates: bool,
 }
 
 impl Default for SavageWindSettings {
@@ -283,6 +285,7 @@ impl Default for SavageWindSettings {
         Self {
             executable: None,
             browse_gamebanana: true,
+            check_updates: true,
         }
     }
 }

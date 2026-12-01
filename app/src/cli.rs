@@ -34,6 +34,8 @@ xflags::xflags! {
         cmd remerge {}
         cmd deploy {}
         cmd status {}
+        /// Update SWMM+ to its latest release, if there is a newer one. Mods, profiles and settings stay.
+        cmd update {}
         /// A sharper world map made from your own game files: every map tile cleaned with Real-ESRGAN, as a mod.
         /// The whole map takes hours on a GPU. The mod holds your game's map textures, so don't share it.
         cmd maphd {
@@ -74,6 +76,7 @@ pub enum SwmmCmd {
     Remerge(Remerge),
     Deploy(Deploy),
     Status(Status),
+    Update(Update),
     Maphd(Maphd),
 }
 
@@ -104,6 +107,9 @@ pub struct Deploy;
 
 #[derive(Debug)]
 pub struct Status;
+
+#[derive(Debug)]
+pub struct Update;
 
 #[derive(Debug)]
 pub struct Maphd {
@@ -325,6 +331,15 @@ impl Runner {
                 jobs::package_mod(&self.core, builder)?;
                 println!("Done!");
             }
+            SwmmCmd::Update(_) => match crate::ui::update::check()? {
+                Some(release) => {
+                    println!("Updating SWMM+ {} to {}...", env!("CARGO_PKG_VERSION"), release.version);
+                    let (done, total) = (std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0));
+                    crate::ui::update::install(&release, &done, &total, false)?;
+                    println!("Done! SWMM+ {} is installed; your mods, profiles and settings are as they were.", release.version);
+                }
+                None => println!("SWMM+ {} is the latest version.", env!("CARGO_PKG_VERSION")),
+            },
             SwmmCmd::Remerge(_) => {
                 println!("Remerging...");
                 jobs::apply_changes(&self.core, vec![], None)?;

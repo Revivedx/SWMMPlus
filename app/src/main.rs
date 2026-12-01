@@ -39,6 +39,7 @@ fn main() -> Result<()> {
         .install_default()
         .unwrap();
 
+    ui::update::cleanup();
     match Swmm::from_env() {
         Ok(command) => {
             cli::Runner::new(command).run()?;
@@ -48,6 +49,10 @@ fn main() -> Result<()> {
                 if std::env::args().any(|a| a == "--debug") {
                     env_logger::init();
                     log::set_max_level(log::LevelFilter::Debug);
+                }
+                if std::env::var_os(ui::update::UPDATED_ENV).is_some() {
+                    // (started by an update: the old window is still closing)
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
                 }
                 if let Some(path) = std::env::args().nth(1).filter(|a| !a.starts_with('-')) {
                     ui::jobs::handle_mod_arg(path.into());

@@ -449,6 +449,32 @@ impl App {
                     self.do_update(Message::RefreshModsDisplay);
                     self.busy.set(false);
                 }
+                Message::CheckUpdate => self.do_task(|_| {
+                    Ok(match update::check()? {
+                        Some(release) => Message::UpdateChecked(Some(release)),
+                        None => Message::UpToDate,
+                    })
+                }),
+                Message::UpToDate => {
+                    self.busy.set(false);
+                    let text = "Update_None".localize().replace("{version}", env!("CARGO_PKG_VERSION"));
+                    self.do_update(Message::Toast(text));
+                }
+                Message::UpdateChecked(release) => {
+                    self.busy.set(false);
+                    self.update = release;
+                }
+                Message::CloseUpdate => self.update = None,
+                Message::InstallUpdate => {
+                    if let Some(release) = self.update.take() {
+                        self.do_task(move |_| {
+                            let (done, total) =
+                                (std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0));
+                            update::install(&release, &done, &total, true)?;
+                            Ok(Message::Quit)
+                        });
+                    }
+                }
                 Message::Apply if self.ask_button_icons(Message::Apply) => {}
                 Message::Launch if self.ask_button_icons(Message::Launch) => {}
                 Message::OpenConfiguration if self.ask_button_icons(Message::OpenConfiguration) => {}

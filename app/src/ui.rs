@@ -12,6 +12,7 @@ mod mod_options;
 mod net;
 mod profiles;
 mod settings;
+pub mod update;
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
@@ -162,6 +163,13 @@ pub enum Message {
     ShowLicenses,
     StartDrag(usize),
     Toast(String),
+    /// What a look for updates found: a newer SWMM+ to ask about, or None (said only after Help > Check for updates).
+    UpdateChecked(Option<update::Release>),
+    /// Help > Check for updates.
+    CheckUpdate,
+    UpToDate,
+    InstallUpdate,
+    CloseUpdate,
     ToggleMods(Option<Vec<Mod>>, bool),
     UninstallMods(Option<Vec<Mod>>),
     UpdateOptions(Mod),
@@ -220,6 +228,8 @@ pub struct App {
     confirm: Option<(Message, String)>,
     /// A mod that changes the button icons and hasn't been asked about yet, and what to do once it is (Apply...).
     icon_choice: Option<(Mod, Message)>,
+    /// A newer SWMM+ the player hasn't answered about yet (render_update).
+    update: Option<update::Release>,
     busy: Cell<bool>,
     show_about: bool,
     show_licenses: bool,
@@ -268,6 +278,20 @@ impl App {
         };
         let (send, recv) = flume::unbounded();
         jobs::UI_SENDER.set(send.clone()).unwrap_or(());
+        if let Ok(from) = std::env::var(update::UPDATED_ENV) {
+            let text = "Update_Done".localize().replace("{old}", &from).replace("{new}", env!("CARGO_PKG_VERSION"));
+            send.send(Message::Toast(text)).ok();
+        }
+        if core.settings().savage_wind.check_updates {
+            let sender = send.clone();
+            thread::spawn(move || match update::check() {
+                Ok(Some(release)) => {
+                    sender.send(Message::UpdateChecked(Some(release))).ok();
+                }
+                Ok(None) => {}
+                Err(e) => log::warn!("Couldn't check for a newer SWMM+: {e:?}"),
+            });
+        }
         let temp_settings = core.settings().clone();
         LOCALIZATION.write().update_language(&temp_settings.lang);
         Self {
@@ -299,6 +323,7 @@ impl App {
             install_link: None,
             confirm: None,
             icon_choice: None,
+            update: None,
             show_about: false,
             show_licenses: false,
             busy: Cell::new(false),
@@ -355,6 +380,7 @@ impl App {
             || self.options_mod.is_some()
             || self.confirm.is_some()
             || self.icon_choice.is_some()
+            || self.update.is_some()
             || self.show_about
             || self.show_licenses
             || self.new_profile.is_some()
@@ -468,6 +494,7 @@ impl eframe::App for App {
         self.render_error(ctx);
         self.render_confirm(ctx);
         self.render_icon_choice(ctx);
+        self.render_update(ctx);
         self.render_new_profile(ctx);
         self.render_install_link(ctx);
         self.render_about(ctx);

@@ -293,6 +293,9 @@ impl App {
                     toggle(ui, &mut settings.savage_wind.browse_gamebanana);
                 },
             );
+            group.row(&"Update_Setting".localize(), &"Update_Setting_Desc".localize(), 48.0, |ui| {
+                toggle(ui, &mut settings.savage_wind.check_updates);
+            });
             if let Some(config) = settings.switch_config.as_mut() {
                 group.row(
                     &"Settings_GameLanguage".localize(),

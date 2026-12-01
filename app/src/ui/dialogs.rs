@@ -167,6 +167,46 @@ impl App {
         });
     }
 
+    pub fn render_update(&mut self, ctx: &egui::Context) {
+        let Some(release) = self.update.as_ref() else {
+            return;
+        };
+        let title = "Update_Title".localize().replace("{version}", &release.version);
+        let current = "Update_Current".localize().replace("{version}", env!("CARGO_PKG_VERSION"));
+        let notes = release.notes.clone();
+        let mut answer = None;
+        chrome::dialog(ctx, "updateDialog", Icon::Download, None, &title, 520.0, |ui| {
+            ui.label(current);
+            if !notes.trim().is_empty() {
+                ui.add_space(6.0);
+                let md_cache = ui.data_mut(|d| {
+                    d.get_temp_mut_or_default::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(egui::Id::new(
+                        "md_cache",
+                    ))
+                    .clone()
+                });
+                egui::ScrollArea::vertical().max_height(260.0).id_source("updateNotes").show(ui, |ui| {
+                    egui_commonmark::CommonMarkViewer::new("updateNotes").show(ui, &mut md_cache.lock(), &notes);
+                });
+            }
+            ui.add_space(6.0);
+            ui.label(RichText::new("Update_Restart".localize()).size(12.0).color(ui.visuals().weak_text_color()));
+            chrome::dialog_buttons(ui, |ui| {
+                if chrome::fancy_button(ui, Icon::Download, &"Update_Now".localize(), 150.0, 30.0).clicked() {
+                    answer = Some(true);
+                }
+                if ui.add(egui::Button::new("Update_Later".localize()).min_size(Vec2::new(90.0, 30.0))).clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        match answer {
+            Some(true) => self.do_update(Message::InstallUpdate),
+            Some(false) => self.do_update(Message::CloseUpdate),
+            None => {}
+        }
+    }
+
     pub fn render_icon_choice(&mut self, ctx: &egui::Context) {
         let Some((mod_, _)) = self.icon_choice.as_ref() else {
             return;
