@@ -449,6 +449,31 @@ impl App {
                     self.do_update(Message::RefreshModsDisplay);
                     self.busy.set(false);
                 }
+                Message::Apply if self.ask_button_icons(Message::Apply) => {}
+                Message::Launch if self.ask_button_icons(Message::Launch) => {}
+                Message::OpenConfiguration if self.ask_button_icons(Message::OpenConfiguration) => {}
+                Message::SetButtonIcons(hash, own, then) => {
+                    let core_mods = self.core.mod_manager();
+                    core_mods.set_button_icons(hash, Some(own));
+                    if let Err(e) = core_mods.save() {
+                        log::warn!("Couldn't save the button icon choice: {e:?}");
+                    }
+                    if let Some(mod_) = self.mods.iter_mut().find(|m| m.hash() == hash) {
+                        mod_.button_icons = Some(own);
+                        // (the fonts are merged again, with the mod's icons or the game's)
+                        if let Ok(manifest) = mod_.manifest() {
+                            let fonts = manifest
+                                .content_files
+                                .iter()
+                                .filter(|f| f.starts_with("Font/"))
+                                .cloned()
+                                .collect();
+                            self.dirty_mut().extend(&Manifest { content_files: fonts, aoc_files: Default::default() });
+                        }
+                    }
+                    self.do_update(Message::RefreshModsDisplay);
+                    self.do_update(*then);
+                }
                 Message::Apply => {
                     let mods = self.mods.clone();
                     let dirty = std::mem::take(self.dirty_mut().deref_mut());

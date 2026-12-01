@@ -5583,6 +5583,7 @@ dependencies = [
  "jwalk",
  "lenient_semver",
  "log",
+ "minicbor-ser",
  "parking_lot",
  "path-slash",
  "png 0.18.1",

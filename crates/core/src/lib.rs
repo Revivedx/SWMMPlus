@@ -1,6 +1,7 @@
 #![deny(clippy::unwrap_used)]
 
 pub mod bnp;
+pub mod button_icons;
 pub mod core;
 pub mod deploy;
 pub mod import;

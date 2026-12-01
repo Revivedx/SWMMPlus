@@ -199,5 +199,13 @@
   "SW_Settings_Browse": "Explorar GameBanana",
   "SW_Settings_Browse_Desc": "Muestra la pestaña Explorar, que carga mods de Savage Wind desde la API de GameBanana. Desactívalo para no contactar nunca con GameBanana.",
   "Browse_RateLimited": "GameBanana está limitando las solicitudes, así que Explorar está en pausa. Inténtalo más tarde",
-  "Browse_ShowNsfw": "Haz clic para mostrar"
+  "Browse_ShowNsfw": "Haz clic para mostrar",
+  "Icons_Choice_Title": "Iconos de botones",
+  "Icons_Choice_Text": "{mod_name} trae sus propios iconos de botones. Sus iconos son siempre los mismos, juegues con lo que juegues. Los de Savage Wind se adaptan a tu teclado o mando (Xbox, PlayStation, Steam Deck) y a tus controles reasignados. Los demás cambios del mod se aplican igual.",
+  "Icons_Choice_Later": "Puedes cambiarlo luego en los detalles del mod.",
+  "Icons_Use_SW": "Usar los iconos de Savage Wind",
+  "Icons_Use_Mod": "Usar los iconos del mod",
+  "Icons_Title": "Iconos de botones",
+  "Icons_Use_Mod_Check": "Usar los iconos de botones de este mod",
+  "Icons_Checkbox_Hint": "Desactivado: los iconos de Savage Wind, según tu teclado o mando. Aplica para ver el cambio."
 }

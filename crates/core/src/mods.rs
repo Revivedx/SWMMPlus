@@ -34,6 +34,11 @@ pub struct Mod {
     pub path: PathBuf,
     #[serde_as(as = "DisplayFromStr")]
     pub(crate) hash: usize,
+    /// For a mod that changes the button icons (button_icons.rs): whether the game shows the mod's icons (true) or
+    /// Savage Wind's, drawn for the device in use (false). None until the player has been asked, which counts as
+    /// Savage Wind's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button_icons: Option<bool>,
 }
 
 impl std::fmt::Debug for Mod {
@@ -70,6 +75,7 @@ impl Mod {
             enabled_options: vec![],
             path: reader.path,
             enabled: false,
+            button_icons: None,
         }
     }
 
@@ -95,6 +101,11 @@ impl Mod {
 
     pub fn state_eq(&self, other: &Self) -> bool {
         self.enabled == other.enabled && self.enabled_options == other.enabled_options
+    }
+
+    /// Whether the mod brings its own button icons (button_icons.rs).
+    pub fn changes_button_icons(&self) -> bool {
+        crate::button_icons::mod_changes_icons(self)
     }
 
     #[inline(always)]
@@ -587,6 +598,20 @@ impl Manager {
             return Ok(Default::default());
         }
         Ok(manifest)
+    }
+
+    pub fn set_button_icons(&self, mod_: impl LookupMod, choice: Option<bool>) {
+        let hash = mod_.as_map_id();
+        if let Some(mod_) = self.profile().mods_mut().get_mut(&hash) {
+            if mod_.button_icons != choice {
+                log::info!(
+                    "{} uses {} button icons",
+                    mod_.meta.name,
+                    if choice == Some(true) { "its own" } else { "Savage Wind's" }
+                );
+            }
+            mod_.button_icons = choice;
+        }
     }
 
     pub fn set_order(&self, order: Vec<usize>) {

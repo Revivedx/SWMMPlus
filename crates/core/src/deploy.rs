@@ -522,7 +522,17 @@ impl Manager {
             let (content, aoc) = platform_prefixes(settings.current_mode.into());
             let restored =
                 crate::stock::restore_merged(&out_dir.join(content), &out_dir.join(aoc), game, None);
-            for (file, dlc, size, game_size) in restored.rewritten {
+            let mut rewritten = restored.rewritten;
+            // A mod's own button icons stay only when the player chose them (button_icons.rs).
+            let mods: Vec<_> = mod_manager.read().mods().collect();
+            if !crate::button_icons::keep_mod_icons(&mods) {
+                let icons = crate::button_icons::restore_game_icons(&out_dir.join(content), &game.romfs);
+                for icon in icons {
+                    rewritten.retain(|r| r.0 != icon.0);
+                    rewritten.push(icon);
+                }
+            }
+            for (file, dlc, size, game_size) in rewritten {
                 let name = crate::savage_wind::rstb_name(file.strip_prefix("Aoc/0010/").unwrap_or(&file));
                 let canon = if dlc { format!("Aoc/0010/{name}") } else { name };
                 let Some(estimate) = rstb::calc::calc_from_size_and_name(size, &canon, endian.into()) else {

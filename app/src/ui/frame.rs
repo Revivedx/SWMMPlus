@@ -743,6 +743,15 @@ impl App {
                         });
                     }
                 }
+                if mod_.changes_button_icons() {
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("Icons_Title".localize()).size(13.0).strong().color(palette.muted));
+                    let mut own = mod_.button_icons == Some(true);
+                    if ui.checkbox(&mut own, "Icons_Use_Mod_Check".localize()).changed() {
+                        self.do_update(Message::SetButtonIcons(mod_.hash(), own, Box::new(Message::Noop)));
+                    }
+                    ui.label(RichText::new("Icons_Checkbox_Hint".localize()).size(12.0).color(palette.muted));
+                }
             });
     }
 

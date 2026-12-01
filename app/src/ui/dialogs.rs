@@ -167,6 +167,36 @@ impl App {
         });
     }
 
+    pub fn render_icon_choice(&mut self, ctx: &egui::Context) {
+        let Some((mod_, _)) = self.icon_choice.as_ref() else {
+            return;
+        };
+        let name = mod_.meta.name.to_string();
+        let text = "Icons_Choice_Text".localize().replace("{mod_name}", &name);
+        let mut answer = None;
+        chrome::dialog(ctx, "iconChoiceDialog", Icon::Help, None, &"Icons_Choice_Title".localize(), 460.0, |ui| {
+            ui.label(text);
+            ui.add_space(6.0);
+            ui.label(RichText::new("Icons_Choice_Later".localize()).size(12.0).color(ui.visuals().weak_text_color()));
+            chrome::dialog_buttons(ui, |ui| {
+                if chrome::fancy_button(ui, Icon::Check, &"Icons_Use_SW".localize(), 190.0, 30.0).clicked() {
+                    answer = Some(false);
+                }
+                if ui
+                    .add(egui::Button::new("Icons_Use_Mod".localize()).min_size(Vec2::new(150.0, 30.0)))
+                    .clicked()
+                {
+                    answer = Some(true);
+                }
+            });
+        });
+        if let Some(own) = answer {
+            if let Some((mod_, then)) = self.icon_choice.take() {
+                self.do_update(Message::SetButtonIcons(mod_.hash(), own, Box::new(then)));
+            }
+        }
+    }
+
     pub fn render_new_profile(&mut self, ctx: &egui::Context) {
         if self.new_profile.is_none() {
             return;

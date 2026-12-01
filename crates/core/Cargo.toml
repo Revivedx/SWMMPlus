@@ -20,6 +20,7 @@ parking_lot = { workspace = true, features = ["serde"] }
 path-slash = { workspace = true }
 png = "0.18.1"
 rayon = { workspace = true }
+minicbor-ser = { workspace = true }
 roead = { workspace = true, features = ["yaml"] }
 rstb = { workspace = true }
 rustc-hash = { workspace = true }

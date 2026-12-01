@@ -109,6 +109,8 @@ pub enum Message {
     AddToProfile(smartstring::alias::String),
     AddProfile,
     Apply,
+    /// A mod's button icons (true) or Savage Wind's (false), then the message that was waiting for the answer.
+    SetButtonIcons(usize, bool, Box<Message>),
     ChangeProfile(String),
     ChangeSort(Sort, bool),
     CleanProfile(String),
@@ -216,6 +218,8 @@ pub struct App {
     new_profile: Option<String>,
     install_link: Option<String>,
     confirm: Option<(Message, String)>,
+    /// A mod that changes the button icons and hasn't been asked about yet, and what to do once it is (Apply...).
+    icon_choice: Option<(Mod, Message)>,
     busy: Cell<bool>,
     show_about: bool,
     show_licenses: bool,
@@ -294,6 +298,7 @@ impl App {
             new_profile: None,
             install_link: None,
             confirm: None,
+            icon_choice: None,
             show_about: false,
             show_licenses: false,
             busy: Cell::new(false),
@@ -349,6 +354,7 @@ impl App {
             || self.busy.get()
             || self.options_mod.is_some()
             || self.confirm.is_some()
+            || self.icon_choice.is_some()
             || self.show_about
             || self.show_licenses
             || self.new_profile.is_some()
@@ -359,6 +365,21 @@ impl App {
 
     fn do_update(&self, message: Message) {
         self.channel.0.send(message).unwrap();
+    }
+
+    /// Before applying: an enabled mod that changes the button icons and hasn't been asked about yet gets the
+    /// question first (render_icon_choice), and `then` runs once it is answered. False when there is nothing to ask.
+    fn ask_button_icons(&mut self, then: Message) -> bool {
+        let Some(mod_) = self
+            .mods
+            .iter()
+            .find(|m| m.enabled && m.button_icons.is_none() && m.changes_button_icons())
+        else {
+            return false;
+        };
+        log::info!("{} changes the button icons: asking which ones to use", mod_.meta.name);
+        self.icon_choice = Some((mod_.clone(), then));
+        true
     }
 
     fn do_task(
@@ -446,6 +467,7 @@ impl eframe::App for App {
         chrome::paint_modal_dim(ctx, self.modal_open());
         self.render_error(ctx);
         self.render_confirm(ctx);
+        self.render_icon_choice(ctx);
         self.render_new_profile(ctx);
         self.render_install_link(ctx);
         self.render_about(ctx);
