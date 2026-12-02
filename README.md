@@ -22,6 +22,8 @@
 - **Install anything.** Drop in a mod file or folder and SWMM takes care of the rest.
 - **Browse GameBanana** and install mods without leaving the app.
 - **Use many mods together.** Mods that change the same things are combined instead of overwriting each other.
+- **Colour LUTs.** Browse the free LUTs of the [Free LUT Mega Vault](https://github.com/Hoggormino/free-lut-mega-vault),
+  preview them on Savage Wind screenshots and turn one on in the game in one click.
 - **Profiles** for different mod setups, with your own load order.
 - **Your button icons stay.** When a mod brings its own button icons (HD texture packs often do), SWMM asks whether
   to use them or keep Savage Wind's, which match your keyboard or controller.
