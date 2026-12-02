@@ -5,6 +5,7 @@ pub mod button_icons;
 pub mod core;
 pub mod deploy;
 pub mod import;
+pub mod luts;
 pub mod maphd;
 pub mod mods;
 pub mod origin;

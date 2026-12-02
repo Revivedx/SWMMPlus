@@ -4,6 +4,7 @@ mod dialogs;
 mod frame;
 mod intro;
 mod browser;
+mod luts;
 pub(crate) mod jobs;
 mod menus;
 mod mod_info;
@@ -220,6 +221,7 @@ pub struct App {
     meta_input: dialogs::MetaInputModal,
     page: Page,
     browser: RefCell<browser::BrowserState>,
+    luts: RefCell<luts::LutState>,
     game_status: frame::GameStatus,
     focused: FocusedPane,
     error: Option<anyhow_ext::Error>,
@@ -316,6 +318,7 @@ impl App {
             channel: (send, recv),
             page: Page::Home,
             browser: RefCell::new(browser::BrowserState::default()),
+            luts: RefCell::new(luts::LutState::default()),
             game_status: frame::GameStatus::check(&core),
             focused: FocusedPane::None,
             error: None,
