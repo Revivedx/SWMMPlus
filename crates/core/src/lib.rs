@@ -18,3 +18,20 @@ pub mod stock;
 pub mod util;
 pub mod wiiu;
 pub mod savage_wind;
+
+// Wii U conversion, ported from SWMM 0.2.6 by fud (ustruct/SWMM).
+pub mod actor_size;
+pub mod bfres;
+pub mod effect;
+pub mod effect_shape;
+pub mod font;
+pub mod havok;
+pub mod layout;
+pub mod map;
+pub mod sound;
+pub mod tables;
+pub mod tex;
+pub mod wiiu_convert;
+pub mod wiiu_package;
+pub mod wiiu_stock;
+pub mod xlink;

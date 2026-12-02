@@ -222,6 +222,8 @@ struct BnpConverter {
     opt_master_cache: Arc<DashMap<PathBuf, Vec<u8>>>,
     root_maps: Arc<DashMap<String, Vec<u8>>>,
     opt_maps: Arc<DashMap<String, Vec<u8>>>,
+    /// A Wii U BNP: its files were converted for the Switch before its logs are processed.
+    from_wiiu: bool,
 }
 
 impl BnpConverter {
@@ -652,16 +654,19 @@ pub fn unpack_bnp(core: &crate::core::Manager, path: &Path) -> Result<PathBuf> {
             .convert()
             .context("Failed to upgrade 2.x BNP")?;
     }
-    // A Wii U BNP keeps its files in `content` and `aoc`; what its logs rebuild has to land there too, or the
-    // packager, which goes by those folders, never sees it.
-    let wii_u = crate::wiiu::is_wii_u_tree(&tempdir);
-    let (content, aoc) = uk_content::platform_prefixes(if wii_u {
-        uk_content::prelude::Endian::Big
-    } else {
-        core.settings().current_mode.into()
-    });
+    // A Wii U BNP keeps its files in `content` and `aoc`: they are converted into the Switch's folders first, and
+    // its logs then rebuild the Switch game's files (as SWMM 0.2 does, by fud).
+    let (content, aoc) = uk_content::platform_prefixes(core.settings().current_mode.into());
+    let from_wiiu = content != "content" && crate::wiiu::is_wii_u_tree(&tempdir);
+    if from_wiiu {
+        log::info!("Converting the Wii U files of this BNP for Switch…");
+        let game = crate::savage_wind::current_game_files(&core.settings()).ok();
+        crate::wiiu::convert_tree_to(&tempdir, content, aoc, &game.map(|g| g.folders()).unwrap_or_default())
+            .context("Failed to convert the Wii U files")?;
+    }
     log::info!("Processing BNP logs…");
     let converter = BnpConverter {
+        from_wiiu,
         platform: core.settings().current_mode,
         game_lang: core
             .settings()
@@ -683,6 +688,32 @@ pub fn unpack_bnp(core: &crate::core::Manager, path: &Path) -> Result<PathBuf> {
         opt_maps: Default::default(),
     };
     let path = converter.convert()?;
+    if from_wiiu {
+        // What the logs left in the Wii U's folders goes to the Switch's.
+        let roots = std::iter::once(path.clone()).chain(
+            fs::read_dir(path.join("options"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir()),
+        );
+        for root in roots.collect::<Vec<_>>() {
+            for (from, to) in [(root.join("aoc").join("0010"), root.join(aoc)), (root.join("content"), root.join(content))] {
+                if from.is_dir() {
+                    fs::create_dir_all(&to)?;
+                    crate::util::copy_dir(&from, &to)?;
+                    fs::remove_dir_all(&from)?;
+                }
+            }
+            if root.join("aoc").is_dir() && aoc != "aoc" {
+                let _ = fs::remove_dir(root.join("aoc"));
+            }
+        }
+    }
+    if !path.join(content).is_dir() && !path.join(aoc).is_dir() {
+        fs::create_dir_all(path.join(content))?;
+    }
     log::info!("BNP unpacked");
     Ok(path)
 }
@@ -704,15 +735,7 @@ pub fn convert_bnp(core: &crate::core::Manager, path: &Path) -> Result<PathBuf> 
     } else {
         ModPacker::parse_rules(tempdir.join("rules.txt")).context("Failed to parse BNP metadata")?
     };
-    if crate::wiiu::is_wii_u_tree(&tempdir) {
-        let game = {
-            let settings = core.settings();
-            crate::savage_wind::current_game_files(&settings).ok()
-        };
-        crate::wiiu::convert_tree(&tempdir, &game.map(|g| g.folders()).unwrap_or_default())
-            .context("Failed to convert the Wii U files")?;
-        meta.platform = uk_mod::ModPlatform::Specific(uk_content::prelude::Endian::Little);
-    }
+    meta.platform = uk_mod::ModPlatform::Specific(core.settings().current_mode.into());
     let name = meta.name.clone();
     let new_mod = ModPacker::new(tempdir, tempfile.as_path(), Some(meta), vec![
         core.settings()

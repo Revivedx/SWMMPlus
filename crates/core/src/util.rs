@@ -188,6 +188,12 @@ pub fn temp_root() -> PathBuf {
     TEMP_ROOT.read().clone().unwrap_or_else(std::env::temp_dir)
 }
 
+/// A new temporary folder under temp_root that stays until the caller removes it (or the day-old cleanup does).
+pub fn new_temp_dir() -> std::io::Result<PathBuf> {
+    let (builder, root) = temp_builder();
+    builder.tempdir_in(&root).or_else(|_| builder.tempdir()).map(tempfile::TempDir::keep)
+}
+
 fn temp_builder() -> (tempfile::Builder<'static, 'static>, PathBuf) {
     (tempfile::Builder::new(), temp_root())
 }
