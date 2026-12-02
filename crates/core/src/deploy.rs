@@ -308,7 +308,7 @@ impl Manager {
                 let hard_link = method == DeployMethod::HardLink;
                 // The list of mods Savage Wind copies into its log goes in with the game files.
                 if let Some(mod_manager) = self.mod_manager.upgrade() {
-                    let mods: Vec<mods::Mod> = mod_manager.read().mods().collect();
+                    let mods: Vec<mods::Mod> = mod_manager.read().all_mods().collect();
                     crate::origin::write_list(&src_content, &settings.platform_dir(), &profile, &mods);
                 }
                 mirror_dir(&src_content, &dest_content, Some("aoc"), hard_link)

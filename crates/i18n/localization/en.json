@@ -244,5 +244,6 @@
   "Lut_Strength": "Strength",
   "Lut_TurnOff": "Turn off",
   "Lut_Applied": "{name} is set in Savage Wind. You'll see it the next time the game starts.",
-  "Lut_Note": "Preview downloads the LUT to try it on these screenshots. Accept puts it in Savage Wind's LUT folder and turns it on (Options > Video > Colour). Cancel deletes it. Changes made while the game is running are lost when it closes."
+  "Lut_Note": "Preview downloads the LUT to try it on these screenshots. Accept puts it in Savage Wind's LUT folder and turns it on (Options > Video > Colour). Cancel deletes it. Changes made while the game is running are lost when it closes.",
+  "SW_LoadOrderHint": "Load order: a mod lower in the list wins over the ones above it."
 }
