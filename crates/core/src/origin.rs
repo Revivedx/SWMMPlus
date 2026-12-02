@@ -75,14 +75,17 @@ fn clean(text: &str) -> String {
     text.trim().trim_start_matches('#').trim().to_string()
 }
 
-/// The list of deployed mods. `mods` are the enabled ones in load order, the one that wins last.
+/// The list of deployed mods, the one that wins first. `mods` are all the profile's mods in load order (the one that
+/// wins last), as SWMM+ numbers them. Only the enabled ones are listed, each with its number in SWMM+ ("4. Linkle
+/// Mod ..."), so that Savage Wind's Configuration can show them as SWMM+ does.
 pub fn list(dir: &Path, profile: &str, mods: &[Mod]) -> String {
     let origins = read(dir);
     let mut out = format!("# SWMM+ {}, profile {}\n", env!("CARGO_PKG_VERSION"), clean(profile));
-    for mod_ in mods.iter().rev() {
+    out.push_str("# The mod that wins first. Each number is the mod's place in SWMM+, where a higher number wins\n");
+    for (number, mod_) in mods.iter().enumerate().rev().filter(|(_, m)| m.enabled) {
         let meta = &mod_.meta;
         let origin = origins.get(&key(&meta.name, &meta.version)).map(String::as_str).unwrap_or("packaged, Switch");
-        let mut line = format!("{} {} ({origin})", clean(&meta.name), clean(&meta.version));
+        let mut line = format!("{}. {} {} ({origin})", number + 1, clean(&meta.name), clean(&meta.version));
         if !mod_.enabled_options.is_empty() {
             let options: Vec<String> = mod_.enabled_options.iter().map(|o| clean(&o.name)).collect();
             line.push_str(&format!(" [options: {}]", options.join(", ")));
@@ -96,7 +99,7 @@ pub fn list(dir: &Path, profile: &str, mods: &[Mod]) -> String {
 /// Writes the list at the root of the merged game files, or takes it away when no mod is enabled.
 pub fn write_list(content: &Path, dir: &Path, profile: &str, mods: &[Mod]) {
     let path = content.join(LIST_NAME);
-    let result = if mods.is_empty() {
+    let result = if !mods.iter().any(|m| m.enabled) {
         if path.is_file() { fs::remove_file(&path) } else { Ok(()) }
     } else {
         fs::create_dir_all(content).and_then(|_| fs::write(&path, list(dir, profile, mods)))

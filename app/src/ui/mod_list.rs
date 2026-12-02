@@ -81,6 +81,11 @@ impl App {
             });
             return;
         }
+        if self.mods.len() > 1 {
+            // (Savage Wind's Configuration shows SWMM+'s mods with the same numbers, in the same order)
+            ui.label(egui::RichText::new("SW_LoadOrderHint".localize()).size(11.5).color(palette.muted));
+            ui.add_space(4.0);
+        }
         let can_drag = filter.is_empty();
         let pointer = ui.ctx().pointer_interact_pos();
         let mut row_rects: Vec<(usize, Rect)> = Vec::with_capacity(rows.len());

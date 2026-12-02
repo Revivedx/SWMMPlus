@@ -244,5 +244,6 @@
   "Lut_Strength": "Intensidad",
   "Lut_TurnOff": "Quitar",
   "Lut_Applied": "{name} está configurado en Savage Wind. Lo verás la próxima vez que abras el juego.",
-  "Lut_Note": "Vista previa descarga el LUT para probarlo en estas capturas. Aceptar lo pone en la carpeta de LUTs de Savage Wind y lo activa (Opciones > Vídeo > Color). Cancelar lo borra. Los cambios hechos con el juego abierto se pierden al cerrarlo."
+  "Lut_Note": "Vista previa descarga el LUT para probarlo en estas capturas. Aceptar lo pone en la carpeta de LUTs de Savage Wind y lo activa (Opciones > Vídeo > Color). Cancelar lo borra. Los cambios hechos con el juego abierto se pierden al cerrarlo.",
+  "SW_LoadOrderHint": "Orden de carga: un mod más abajo en la lista gana a los de encima."
 }
