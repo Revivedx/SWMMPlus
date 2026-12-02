@@ -100,9 +100,55 @@ pub fn remove_symlink(link: impl AsRef<std::path::Path>) -> anyhow_ext::Result<(
 static TEMP_FS: LazyLock<RwLock<HashSet<PathBuf>>> =
     LazyLock::new(|| RwLock::new(HashSet::default()));
 
+/// Where SWMM+ unpacks, converts and packages mods: `tmp` in the storage folder, set by `set_temp_root` when the
+/// settings load. Not the system's temp folder: on many Linux systems /tmp lives in RAM, and an HD texture pack takes
+/// tens of GB there (#11 on SWMMPlus). Without a root (tests, before the settings load) the system's is used.
+static TEMP_ROOT: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+/// Puts SWMM+'s temporary files in `dir`, and removes what an earlier run left there (a crash or a closed window
+/// mid-install) a day ago or more: a SWMM+ open at the same time may be using the newer ones.
+pub fn set_temp_root(dir: impl AsRef<Path>) {
+    let dir = dir.as_ref().to_path_buf();
+    if TEMP_ROOT.read().as_ref() == Some(&dir) {
+        return;
+    }
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        log::warn!("Couldn't create {}, temporary files go to the system's temp folder: {e}", dir.display());
+        return;
+    }
+    let in_use = TEMP_FS.read().clone();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age.as_secs() >= 24 * 60 * 60);
+            if !old || in_use.contains(&path) {
+                continue;
+            }
+            if path.is_dir() {
+                remove_dir_all(&path).unwrap_or(());
+            } else {
+                std::fs::remove_file(&path).unwrap_or(());
+            }
+        }
+    }
+    log::debug!("Temporary files go to {}", dir.display());
+    *TEMP_ROOT.write() = Some(dir);
+}
+
+fn temp_builder() -> (tempfile::Builder<'static, 'static>, PathBuf) {
+    let root = TEMP_ROOT.read().clone().unwrap_or_else(std::env::temp_dir);
+    (tempfile::Builder::new(), root)
+}
+
 #[allow(clippy::unwrap_used)]
 pub fn get_temp_folder() -> MappedRwLockReadGuard<'static, PathBuf> {
-    let temp = tempfile::tempdir().unwrap().keep();
+    let (builder, root) = temp_builder();
+    let temp = builder.tempdir_in(&root).or_else(|_| tempfile::tempdir()).unwrap().keep();
     TEMP_FS.write().insert(temp.clone());
     RwLockReadGuard::map(TEMP_FS.read(), |tmps| unsafe {
         tmps.get(&temp).unwrap_unchecked()
@@ -111,7 +157,14 @@ pub fn get_temp_folder() -> MappedRwLockReadGuard<'static, PathBuf> {
 
 #[allow(clippy::unwrap_used)]
 pub fn get_temp_file() -> MappedRwLockReadGuard<'static, PathBuf> {
-    let temp = tempfile::NamedTempFile::new().unwrap().keep().unwrap().1;
+    let (builder, root) = temp_builder();
+    let temp = builder
+        .tempfile_in(&root)
+        .or_else(|_| tempfile::NamedTempFile::new())
+        .unwrap()
+        .keep()
+        .unwrap()
+        .1;
     TEMP_FS.write().insert(temp.clone());
     RwLockReadGuard::map(TEMP_FS.read(), |tmps| unsafe {
         tmps.get(&temp).unwrap_unchecked()
@@ -160,5 +213,29 @@ pub fn extract_7z(file: &Path, folder: &Path) -> anyhow_ext::Result<()> {
         }
     } else {
         Ok(sevenz_rust::decompress_file(file, folder)?)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod temp_tests {
+    use super::*;
+
+    #[test]
+    fn temp_files_go_to_the_root() {
+        let root = std::env::temp_dir().join(format!("swmm-temp-root-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let stale = root.join("left-by-a-crash.zip");
+        let yesterday = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 60 * 60);
+        std::fs::File::create(&stale).unwrap().set_modified(yesterday).unwrap();
+        let fresh = root.join("another-swmm-is-using-it");
+        std::fs::create_dir_all(&fresh).unwrap();
+        set_temp_root(&root);
+        assert!(get_temp_folder().starts_with(&root));
+        assert!(get_temp_file().starts_with(&root));
+        assert!(fresh.exists());
+        assert!(!stale.exists());
+        clear_temp();
+        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -698,7 +698,7 @@ pub fn convert_bnp(core: &crate::core::Manager, path: &Path) -> Result<PathBuf> 
                 .unwrap_or_default()
         )
     })?;
-    let tempfile = std::env::temp_dir();
+    let tempfile = crate::util::get_temp_folder().to_path_buf();
     let mut meta = if let Some(info_path) = tempdir.join("info.json").exists_then() {
         ModPacker::parse_info(info_path)?
     } else {
