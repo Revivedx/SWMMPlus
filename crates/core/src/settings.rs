@@ -275,6 +275,9 @@ pub fn default_storage() -> PathBuf {
 #[serde(default)]
 pub struct SavageWindSettings {
     pub executable: Option<PathBuf>,
+    /// Savage Wind's data folder (extracted game files and savagewind.ini), when it isn't found on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_dir: Option<PathBuf>,
     pub browse_gamebanana: bool,
     /// Look for a newer SWMM+ on GitHub when the window opens.
     pub check_updates: bool,
@@ -284,6 +287,7 @@ impl Default for SavageWindSettings {
     fn default() -> Self {
         Self {
             executable: None,
+            data_dir: None,
             browse_gamebanana: true,
             check_updates: true,
         }

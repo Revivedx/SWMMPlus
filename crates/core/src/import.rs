@@ -35,9 +35,19 @@ const SKIP_EXTS: &[&str] = &[
     "json", "yml", "yaml", "exe", "dll", "db",
 ];
 
+/// Whether the mod converted last had code patches next to its game files (take_code_patches).
+static CODE_PATCHES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the mod just converted had code patches (an `exefs` folder, `.ips` or `.pchtxt` files), which Savage
+/// Wind can't run: its game files are installed, the parts that need the patches won't work. Asking clears it.
+pub fn take_code_patches() -> bool {
+    CODE_PATCHES.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn convert_any(core: &crate::core::Manager, path: &Path, meta: Option<Meta>) -> Result<PathBuf> {
     log::info!("Looking for a mod in {}", path.display());
     crate::origin::start();
+    CODE_PATCHES.store(false, std::sync::atomic::Ordering::Relaxed);
     let packaged = convert_inner(core, path, meta, 0)?;
     note_origin(core, &packaged);
     Ok(packaged)
@@ -168,6 +178,13 @@ fn convert_inner(
         );
     }
     log::info!("Staged {placed} game files from {}", dir.display());
+    if has_code_patches(&dirs, &files) {
+        log::warn!(
+            "{} also has code patches (ExeFS, IPS or pchtxt). Savage Wind can't run code made for the Switch, so \n             only its game files are installed. Anything that relies on those patches won't work.",
+            path.file_name().and_then(|n| n.to_str()).unwrap_or_default()
+        );
+        CODE_PATCHES.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     crate::origin::came_as("game files");
     if crate::wiiu::is_wii_u_tree(&staged) {
         let game = {
@@ -714,6 +731,11 @@ fn stage_loose_files(
     Ok(count)
 }
 
+fn has_code_patches(dirs: &[PathBuf], files: &[PathBuf]) -> bool {
+    dirs.iter().any(|d| name_of(d).eq_ignore_ascii_case("exefs"))
+        || files.iter().any(|f| matches!(extension(f).as_str(), "ips" | "pchtxt"))
+}
+
 fn unsupported_reason(dirs: &[PathBuf], files: &[PathBuf]) -> Option<&'static str> {
     let has_dir = |name: &str| dirs.iter().any(|d| name_of(d).eq_ignore_ascii_case(name));
     let has_ext = |exts: &[&str]| files.iter().any(|f| exts.contains(&extension(f).as_str()));
@@ -864,5 +886,28 @@ mod tests {
             .unwrap();
         let reader = ModReader::open_peek(dir.path(), vec![]);
         assert!(reader.is_ok(), "{:?}", reader.err());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod code_patch_tests {
+    use super::*;
+
+    #[test]
+    fn code_patches_are_noticed_next_to_game_files() {
+        let dirs = vec![
+            PathBuf::from("Arabic_Hesham"),
+            PathBuf::from("Arabic_Hesham/exefs"),
+            PathBuf::from("Arabic_Hesham/romfs"),
+        ];
+        let files = vec![PathBuf::from("Arabic_Hesham/romfs/Font/Font_US.sbfarc")];
+        assert!(has_code_patches(&dirs, &files));
+
+        let ips = vec![PathBuf::from("mod/CD57B23FA4BBAD65803D9788C01821EE.IPS")];
+        assert!(has_code_patches(&[], &ips));
+
+        let romfs_only = vec![PathBuf::from("mod/romfs"), PathBuf::from("mod/romfs/Pack")];
+        assert!(!has_code_patches(&romfs_only, &files));
     }
 }

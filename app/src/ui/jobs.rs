@@ -109,6 +109,10 @@ fn read_mod(core: &Manager, path: &Path, meta: Option<Meta>) -> Result<Mod> {
 {}", "WiiU_Notice".localize(), notes.join("
 "))));
     }
+    // And a mod with code patches Savage Wind can't run.
+    if swmm_core::import::take_code_patches() && mod_.is_ok() {
+        send_message(Message::Notice("CodePatches_Notice".localize().to_string()));
+    }
     // So was a mod made for another version of the game.
     if swmm_core::rebase::take_report().is_some() && mod_.is_ok() {
         send_message(Message::Notice("Version_Notice".localize().to_string()));

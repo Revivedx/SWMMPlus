@@ -108,6 +108,9 @@ pub fn data_root(config: &SavageWindSettings) -> Option<PathBuf> {
     if let Some(root) = std::env::var_os(DATA_ROOT_ENV).filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(root));
     }
+    if let Some(dir) = config.data_dir.as_ref().filter(|p| !p.as_os_str().is_empty()) {
+        return Some(dir.clone());
+    }
     let exe_dir = config
         .executable
         .as_ref()
@@ -130,12 +133,25 @@ pub fn data_root(config: &SavageWindSettings) -> Option<PathBuf> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let _ = exe_dir;
+        if let Some(home) = config.executable.as_deref().and_then(appimage_portable_home) {
+            return Some(home.join(".local/share/savagewind"));
+        }
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .or_else(|| dirs2::home_dir().map(|h| h.join(".local/share")))
             .map(|d| d.join("savagewind"))
     }
+}
+
+/// A portable AppImage (run with `--appimage-portable-home`) keeps its home in `<name>.AppImage.home` beside it.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn appimage_portable_home(exe: &Path) -> Option<PathBuf> {
+    let name = exe.file_name()?.to_str()?;
+    if !name.to_ascii_lowercase().ends_with(".appimage") {
+        return None;
+    }
+    Some(exe.with_file_name(format!("{name}.home"))).filter(|home| home.is_dir())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,7 +247,7 @@ pub fn game_files(data_root: &Path) -> Result<GameFiles> {
 
 pub fn current_game_files(settings: &Settings) -> Result<GameFiles> {
     let root = data_root(&settings.savage_wind)
-        .context("Savage Wind's data folder is unknown. Choose savagewind.exe in Settings first.")?;
+        .context("Savage Wind's data folder is unknown. Choose savagewind.exe or the game data folder in Settings first.")?;
     game_files(&root)
 }
 
