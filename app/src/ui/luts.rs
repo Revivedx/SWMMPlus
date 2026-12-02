@@ -522,7 +522,7 @@ impl App {
             let (scene, time) = (state.scene, state.time);
             let Some((image, original)) = state.original(ui.ctx(), scene, time) else { return };
             let graded = state.graded_texture(ui.ctx(), image);
-            let controls_height = 120.0;
+            let controls_height = 180.0;
             let width = ui.available_width().min((ui.available_height() - controls_height).max(120.0) * 16.0 / 9.0);
             let size = Vec2::new(width, width * 9.0 / 16.0);
             let (rect, picture) = ui.allocate_exact_size(size, Sense::click_and_drag());
@@ -562,14 +562,19 @@ impl App {
             let previewing = state.preview.as_ref().map(|p| p.lut.clone());
             ui.horizontal(|ui| {
                 let shown = previewing.clone().or(selected.clone());
-                ui.vertical(|ui| {
+                let info_width = (ui.available_width() - 360.0).max(160.0);
+                ui.allocate_ui(Vec2::new(info_width, 60.0), |ui| ui.vertical(|ui| {
+                    ui.set_width(info_width);
                     match &shown {
                         Some(lut) => {
-                            ui.label(RichText::new(&lut.name).size(16.0).color(palette.text));
-                            ui.label(
-                                RichText::new(format!("{} · {} · {}pt · {}", lut.category, lut.style, lut.size, format_kb(lut.size_kb)))
-                                    .size(12.0)
-                                    .color(palette.muted),
+                            ui.add(egui::Label::new(RichText::new(&lut.name).size(16.0).color(palette.text)).truncate());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("{} · {} · {}pt", lut.category, lut.style, lut.size))
+                                        .size(12.0)
+                                        .color(palette.muted),
+                                )
+                                .truncate(),
                             );
                         }
                         None => {
@@ -584,8 +589,8 @@ impl App {
                         ),
                         None => format!("{} {}", "Lut_InGame".localize(), "Lut_None".localize()),
                     };
-                    ui.label(RichText::new(now).size(12.0).color(palette.muted));
-                });
+                    ui.add(egui::Label::new(RichText::new(now).size(12.0).color(palette.muted)).truncate());
+                }));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if let Some(preview_lut) = &previewing {
                         if ui
@@ -617,11 +622,6 @@ impl App {
                         if ui.add(egui::Button::new("Lut_Cancel".localize()).min_size(Vec2::new(90.0, 32.0))).clicked() {
                             state.drop_preview();
                         }
-                        ui.add_space(8.0);
-                        let mut strength = state.strength;
-                        ui.add(egui::Slider::new(&mut strength, 0..=100).suffix("%"));
-                        ui.label(RichText::new("Lut_Strength".localize()).size(12.5).color(palette.muted));
-                        state.strength = strength;
                     }
                     let can_preview = selected.as_ref().is_some_and(|s| previewing.as_ref().is_none_or(|p| p.path != s.path));
                     if let Some(lut) = selected.filter(|_| can_preview) {
@@ -652,7 +652,17 @@ impl App {
                     }
                 });
             });
-            ui.add_space(4.0);
+            if state.preview.is_some() {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Lut_Strength".localize()).size(12.5).color(palette.muted));
+                    ui.spacing_mut().slider_width = 220.0;
+                    let mut strength = state.strength;
+                    ui.add(egui::Slider::new(&mut strength, 0..=100).suffix("%"));
+                    state.strength = strength;
+                });
+            }
+            ui.add_space(6.0);
             ui.label(RichText::new("Lut_Note".localize()).size(11.5).color(palette.muted));
         });
     }
