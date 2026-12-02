@@ -5517,7 +5517,7 @@ dependencies = [
 
 [[package]]
 name = "swmm-app"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "anyhow",
  "anyhow_ext",
@@ -5570,7 +5570,7 @@ dependencies = [
 
 [[package]]
 name = "swmm-core"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "anyhow",
  "anyhow_ext",
@@ -5612,7 +5612,7 @@ dependencies = [
 
 [[package]]
 name = "swmm-i18n"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "parking_lot",
  "serde",
@@ -5621,7 +5621,7 @@ dependencies = [
 
 [[package]]
 name = "swmm-widgets"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "ab_glyph",
  "eframe",
