@@ -242,6 +242,9 @@ impl Runner {
 
     fn deploy(&self) -> Result<()> {
         let deployer = self.core.deploy_manager();
+        if deployer.ensure_merged()? {
+            println!("Merged the profile's mods again");
+        }
         if deployer.pending() {
             println!("Deploying changes...");
             deployer.deploy()?;

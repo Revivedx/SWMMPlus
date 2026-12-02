@@ -237,12 +237,33 @@ pub fn after_deploy(core: &Manager) {
     }
 }
 
+/// After a profile switch: merges the profile's mods again if its merged folder holds other ones (unless it has
+/// changes not applied yet, which Apply merges), and compares it with what is deployed.
+pub fn refresh_pending(core: Arc<Manager>, unapplied: Manifest) -> Result<Message> {
+    let deploy = core.deploy_manager();
+    if unapplied.is_empty() {
+        match deploy.ensure_merged() {
+            Ok(true) => log::info!("Merged the profile's mods again"),
+            Ok(false) => (),
+            Err(e) => log::warn!("Couldn't merge the profile's mods again: {e:?}"),
+        }
+    }
+    match deploy.reset_pending().and_then(|_| deploy.save()) {
+        Ok(()) => log::info!("{} files differ from the deployed profile", deploy.pending_len()),
+        Err(e) => log::warn!("Couldn't compare the profile with the deployed files: {e:?}"),
+    }
+    Ok(Message::ResetMods(Some(unapplied)))
+}
+
 pub fn launch_savage_wind(core: &Manager, mods: Vec<Mod>, dirty: Manifest) -> Result<Message> {
     if !dirty.is_empty() {
         log::info!("Applying pending changes before starting Savage Wind");
         apply_changes(core, mods, Some(dirty))?;
     }
     log::info!("Checking the overlay before starting Savage Wind");
+    core.deploy_manager()
+        .ensure_merged()
+        .context("Failed to merge the profile's mods again before starting Savage Wind")?;
     core.deploy_manager()
         .deploy()
         .context("Failed to deploy the mods before starting Savage Wind")?;

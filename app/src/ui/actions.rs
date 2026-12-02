@@ -160,6 +160,8 @@ impl App {
                             self.mods = self.core.mod_manager().all_mods().collect();
                             self.do_update(Message::RefreshModsDisplay);
                             self.do_update(Message::ReloadProfiles);
+                            let unapplied = self.dirty().clone();
+                            self.do_task(move |core| jobs::refresh_pending(core, unapplied));
                         }
                         Err(e) => self.do_update(Message::Error(e)),
                     };
@@ -508,6 +510,7 @@ impl App {
                 Message::Deploy => {
                     self.do_task(move |core| {
                         log::info!("Deploying current mod configuration");
+                        core.deploy_manager().ensure_merged()?;
                         core.deploy_manager().deploy()?;
                         jobs::after_deploy(&core);
                         Ok(Message::ResetMods(None))
@@ -557,6 +560,10 @@ impl App {
                 }
                 Message::SaveSettings => {
                     let mut needs_reset = false;
+                    let old_storage = self.core.settings().storage_dir.clone();
+                    if old_storage != self.temp_settings.storage_dir {
+                        swmm_core::savage_wind::follow_storage(&mut self.temp_settings, &old_storage);
+                    }
                     self.core.settings().platform_config().map(|old_plat| {
                         old_plat.deploy_config.as_ref().map(|old_dep| {
                             if let Some(new_plat) = &self.temp_settings.platform_config() {

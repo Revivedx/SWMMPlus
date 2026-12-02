@@ -353,6 +353,29 @@ pub fn overlay_dir(settings: &Settings) -> Option<PathBuf> {
         .filter(|p| !p.as_os_str().is_empty())
 }
 
+/// Moves the mod folder (the overlay Savage Wind reads) into the storage folder when it is still the one of the old
+/// storage folder or of the default one: setting another storage folder, for example on another drive, left it behind.
+/// A mod folder the player chose elsewhere stays. Returns whether it moved.
+pub fn follow_storage(settings: &mut Settings, old_storage: &Path) -> bool {
+    let target = default_overlay_dir(settings);
+    let Some(config) = settings.platform_config_mut().and_then(|c| c.deploy_config.as_mut()) else {
+        return false;
+    };
+    if same_file(&config.output, &target) {
+        return false;
+    }
+    let stale = [
+        old_storage.join("overlay"),
+        crate::settings::default_storage().join("overlay"),
+    ];
+    if !stale.iter().any(|p| same_file(&config.output, p)) {
+        return false;
+    }
+    log::info!("Moving the mod folder from {} to {}", config.output.display(), target.display());
+    config.output = target;
+    true
+}
+
 fn has_files(dir: &Path) -> bool {
     std::fs::read_dir(dir)
         .map(|mut entries| entries.next().is_some())
