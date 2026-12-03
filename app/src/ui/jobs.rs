@@ -71,7 +71,10 @@ fn is_probably_a_bnp(path: &Path) -> bool {
 }
 
 pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>) -> Result<Message> {
-    read_mod(core, path, meta).map(Message::HandleMod)
+    let mut scope = swmm_core::util::TempScope::begin();
+    let mod_ = read_mod(core, path, meta)?;
+    scope.keep(&mod_.path);
+    Ok(Message::HandleMod(mod_))
 }
 
 pub fn open_downloaded_mod(
@@ -79,11 +82,19 @@ pub fn open_downloaded_mod(
     path: &Path,
     source: swmm_core::source::SourceInfo,
 ) -> Result<Message> {
-    let mod_ = read_mod(core, path, None)?;
+    let mut scope = swmm_core::util::TempScope::begin();
+    let mod_ = read_mod(core, path, None);
+    // The download itself isn't needed once it's been read, whatever came of it, unless it's the package itself.
+    let is_package = mod_.as_ref().is_ok_and(|m| m.path == path);
+    if !is_package && path.starts_with(swmm_core::util::temp_root()) {
+        swmm_core::util::remove_temp(path);
+    }
+    let mod_ = mod_?;
     match swmm_core::source::apply(&mod_.path, &source)
         .and_then(|updated| ModReader::open_peek(updated, vec![]))
     {
         Ok(reader) => {
+            scope.keep(&reader.path);
             // The details from GameBanana rename the mod: what it came as goes with it.
             swmm_core::origin::renamed(
                 &core.settings().platform_dir(),
@@ -94,6 +105,7 @@ pub fn open_downloaded_mod(
         }
         Err(e) => {
             log::warn!("Could not use the GameBanana details for {}: {e:?}", mod_.meta.name);
+            scope.keep(&mod_.path);
             Ok(Message::HandleMod(mod_))
         }
     }

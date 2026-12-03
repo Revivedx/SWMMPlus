@@ -296,7 +296,14 @@ impl Runner {
         }
         match &self.cli.subcommand {
             SwmmCmd::Install(Install { path, profile }) => {
-                if let Some(path) = self.check_mod(path)? {
+                // What the install unpacks and converts goes when it ends; the finished package is moved into storage.
+                let mut scope = swmm_core::util::TempScope::begin();
+                let checked = self.check_mod(path)?;
+                if let Some(p) = &checked {
+                    scope.keep(p);
+                }
+                drop(scope);
+                if let Some(path) = checked {
                     let mods = self.core.mod_manager();
                     let mut mod_ = mods.add(&path, profile.as_ref())?;
                     mods.set_enabled(mod_.as_map_id(), true, profile.as_ref())?;

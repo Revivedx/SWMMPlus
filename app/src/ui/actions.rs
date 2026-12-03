@@ -327,7 +327,10 @@ impl App {
                             dirty.extend(&mod_.manifest().unwrap_or_default());
                             Ok(Message::ResetMods(Some(dirty)))
                         } else {
-                            let mod_ = mods.add(&tmp_mod_.path, None)?;
+                            let mod_ = mods.add(&tmp_mod_.path, None).inspect_err(|_| {
+                                // A package SWMM+ made for this install isn't kept when the install fails.
+                                swmm_core::util::remove_temp_holding(&tmp_mod_.path);
+                            })?;
                             let hash = mod_.as_map_id();
                             if !tmp_mod_.enabled_options.is_empty() {
                                 mods.set_enabled_options(hash, tmp_mod_.enabled_options)?;

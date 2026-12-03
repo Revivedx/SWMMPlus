@@ -479,12 +479,18 @@ impl Manager {
         } else {
             stored_path.parent().map(fs::create_dir_all).transpose()?;
             if mod_path.is_file() {
-                fs::copy(mod_path, &stored_path).context("Failed to copy mod to storage folder")?;
+                // A package SWMM+ just made is moved, not copied: an HD pack would need twice its size for a moment.
+                let moved = util::is_temp(mod_path) && fs::rename(mod_path, &stored_path).is_ok();
+                if !moved {
+                    fs::copy(mod_path, &stored_path).context("Failed to copy mod to storage folder")?;
+                }
             } else {
                 util::copy_dir(mod_path, &stored_path)
                     .context("Failed to copy mod to storage folder")?;
             }
         }
+        // What's left of the package SWMM+ made goes now, not when SWMM+ closes.
+        util::remove_temp_holding(mod_path);
         let reader = ModReader::open_peek(&stored_path, vec![])?;
         let mut mod_ = Mod::from_reader(reader);
         mod_.enabled = true;

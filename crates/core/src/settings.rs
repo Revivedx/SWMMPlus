@@ -262,9 +262,15 @@ fn migrate_legacy_folders() {
     }
 }
 
+/// `--portable` or its short form `-p`, which `swmm --help` offers too: before, `-p` kept the settings and mods in
+/// the usual folders.
+fn is_portable() -> bool {
+    std::env::args().skip(1).any(|a| a == "--portable" || a == "-p")
+}
+
 #[inline]
 pub fn default_storage() -> PathBuf {
-    if std::env::args().any(|a| a == "--portable") {
+    if is_portable() {
         std::env::current_exe().unwrap().with_file_name("data")
     } else {
         dirs2::data_local_dir().unwrap().join("SWMM")
@@ -344,7 +350,7 @@ impl Settings {
 
     pub fn config_dir() -> &'static Path {
         static PATH: LazyLock<PathBuf> = LazyLock::new(|| {
-            if std::env::args().any(|a| a == "--portable") {
+            if is_portable() {
                 std::env::current_exe()
                     .expect("No current executable???")
                     .parent()

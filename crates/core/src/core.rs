@@ -18,6 +18,7 @@ impl Manager {
     pub fn init() -> Result<Self> {
         let settings = Settings::load();
         crate::util::set_temp_root(settings.read().storage_dir.join("tmp"));
+        std::thread::spawn(crate::util::remove_old_system_temp);
         let mod_manager = Arc::new(RwLock::new(
             mods::Manager::init(&settings).context("Failed to initialize mod manager")?,
         ));

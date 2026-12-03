@@ -143,6 +143,117 @@ pub fn remove_symlink(link: impl AsRef<std::path::Path>) -> anyhow_ext::Result<(
 static TEMP_FS: LazyLock<RwLock<HashSet<PathBuf>>> =
     LazyLock::new(|| RwLock::new(HashSet::default()));
 
+thread_local! {
+    /// The temporary files and folders made on this thread since a `TempScope` began.
+    static SCOPE: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn note_temp(path: &Path) {
+    SCOPE.with(|s| {
+        if let Some(list) = s.borrow_mut().as_mut() {
+            list.push(path.to_path_buf());
+        }
+    });
+}
+
+/// Removes a temporary file or folder now, instead of when SWMM+ closes.
+pub fn remove_temp(path: &Path) {
+    TEMP_FS.write().remove(path);
+    if path.is_dir() {
+        remove_dir_all(path).unwrap_or(());
+    } else if path.exists() {
+        std::fs::remove_file(path).unwrap_or(());
+    }
+}
+
+/// SWMM+ 1.0.4 and older unpacked mods in the system's temp folder, and an install that failed or a closed window
+/// left them there: tens of GB for an HD pack (#12 on SWMMPlus). Removes those leftovers, a day old or more: only
+/// `.tmp` folders the `tempfile` crate made that hold a Breath of the Wild mod, so nothing of another program's goes.
+pub fn remove_old_system_temp() {
+    let system = std::env::temp_dir();
+    if TEMP_ROOT.read().as_ref().is_some_and(|r| r.starts_with(&system)) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(&system) else { return };
+    let mut freed = 0u64;
+    for entry in entries.filter_map(|e| e.ok()) {
+        let path = entry.path();
+        let named = entry.file_name().to_string_lossy().starts_with(".tmp");
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age.as_secs() >= 24 * 60 * 60);
+        if !named || !old || !path.is_dir() {
+            continue;
+        }
+        let has = |name: &str| path.join(name).exists();
+        let is_mod = has("01007EF00011E000")
+            || has("01007EF00011F001")
+            || ((has("rules.txt") || has("info.json")) && (has("content") || has("aoc")));
+        if !is_mod {
+            continue;
+        }
+        freed += jwalk::WalkDir::new(&path)
+            .into_iter()
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.metadata().ok())
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+            .sum::<u64>();
+        remove_dir_all(&path).unwrap_or(());
+    }
+    if freed > 0 {
+        log::info!("Removed {} MB an older SWMM left in the system's temp folder", freed / 1_000_000);
+    }
+}
+
+/// Whether `path` is inside SWMM+'s temporary folder.
+pub fn is_temp(path: &Path) -> bool {
+    path.starts_with(temp_root())
+}
+
+/// Removes the temporary folder (or file) under the temp root that holds `path`. Nothing outside it is touched.
+pub fn remove_temp_holding(path: &Path) {
+    let root = temp_root();
+    let Ok(rel) = path.strip_prefix(&root) else { return };
+    if let Some(first) = rel.components().next() {
+        remove_temp(&root.join(first));
+    }
+}
+
+/// Everything one install unpacks, converts or stages on this thread. When the scope ends it's removed, apart from
+/// the folder holding the finished package (`keep`): an HD texture pack leaves tens of GB there, and an install that
+/// failed used to leave them until SWMM+ closed (#12 on SWMMPlus).
+pub struct TempScope {
+    keep: Option<PathBuf>,
+}
+
+impl TempScope {
+    pub fn begin() -> Self {
+        SCOPE.with(|s| *s.borrow_mut() = Some(Vec::new()));
+        Self { keep: None }
+    }
+
+    /// Keeps the temporary folder or file that holds `path` when the scope ends.
+    pub fn keep(&mut self, path: &Path) {
+        self.keep = Some(path.to_path_buf());
+    }
+}
+
+impl Drop for TempScope {
+    fn drop(&mut self) {
+        let made = SCOPE.with(|s| s.borrow_mut().take()).unwrap_or_default();
+        for path in made {
+            if self.keep.as_ref().is_some_and(|k| k.starts_with(&path)) {
+                continue;
+            }
+            remove_temp(&path);
+        }
+    }
+}
+
 /// Where SWMM+ unpacks, converts and packages mods: `tmp` in the storage folder, set by `set_temp_root` when the
 /// settings load. Not the system's temp folder: on many Linux systems /tmp lives in RAM, and an HD texture pack takes
 /// tens of GB there (#11 on SWMMPlus). Without a root (tests, before the settings load) the system's is used.
@@ -191,7 +302,9 @@ pub fn temp_root() -> PathBuf {
 /// A new temporary folder under temp_root that stays until the caller removes it (or the day-old cleanup does).
 pub fn new_temp_dir() -> std::io::Result<PathBuf> {
     let (builder, root) = temp_builder();
-    builder.tempdir_in(&root).or_else(|_| builder.tempdir()).map(tempfile::TempDir::keep)
+    let dir = builder.tempdir_in(&root).or_else(|_| builder.tempdir()).map(tempfile::TempDir::keep)?;
+    note_temp(&dir);
+    Ok(dir)
 }
 
 fn temp_builder() -> (tempfile::Builder<'static, 'static>, PathBuf) {
@@ -202,6 +315,7 @@ fn temp_builder() -> (tempfile::Builder<'static, 'static>, PathBuf) {
 pub fn get_temp_folder() -> MappedRwLockReadGuard<'static, PathBuf> {
     let (builder, root) = temp_builder();
     let temp = builder.tempdir_in(&root).or_else(|_| tempfile::tempdir()).unwrap().keep();
+    note_temp(&temp);
     TEMP_FS.write().insert(temp.clone());
     RwLockReadGuard::map(TEMP_FS.read(), |tmps| unsafe {
         tmps.get(&temp).unwrap_unchecked()
@@ -218,6 +332,7 @@ pub fn get_temp_file() -> MappedRwLockReadGuard<'static, PathBuf> {
         .keep()
         .unwrap()
         .1;
+    note_temp(&temp);
     TEMP_FS.write().insert(temp.clone());
     RwLockReadGuard::map(TEMP_FS.read(), |tmps| unsafe {
         tmps.get(&temp).unwrap_unchecked()
@@ -290,5 +405,38 @@ mod temp_tests {
         assert!(!stale.exists());
         clear_temp();
         std::fs::remove_dir_all(&root).ok();
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod temp_scope_tests {
+    use super::*;
+
+    #[test]
+    fn scope_removes_all_but_the_package() {
+        let root = tempfile::tempdir().unwrap();
+        set_temp_root(root.path());
+        let (unpacked, package_dir) = {
+            let mut scope = TempScope::begin();
+            let unpacked = get_temp_folder().to_path_buf();
+            std::fs::write(unpacked.join("big.bin"), b"x").unwrap();
+            let package_dir = new_temp_dir().unwrap();
+            let package = package_dir.join("mod.zip");
+            std::fs::write(&package, b"zip").unwrap();
+            scope.keep(&package);
+            (unpacked, package_dir)
+        };
+        assert!(!unpacked.exists());
+        assert!(package_dir.join("mod.zip").exists());
+        remove_temp_holding(&package_dir.join("mod.zip"));
+        assert!(!package_dir.exists());
+        // A failed install keeps nothing.
+        let made = {
+            let _scope = TempScope::begin();
+            new_temp_dir().unwrap()
+        };
+        assert!(!made.exists());
+        assert!(root.path().exists());
     }
 }

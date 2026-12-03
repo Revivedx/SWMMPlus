@@ -80,21 +80,83 @@ fn own_tex(
 pub const NOT_NEEDED: &str = "not needed on Switch";
 
 fn with_switch_extras(data: Vec<u8>, places: &[String], report: &mut Report) -> Vec<u8> {
-    let Some((path, theirs)) = places.iter().find_map(|p| report.game.read(p).map(|d| (p, d))) else { return data };
+    let (data, note) = switch_extras(data, places, &mut report.game);
+    report.notes.extend(note);
+    data
+}
+
+/// Adds the Switch game's textures the Wii U file doesn't have, with a note when it added any.
+fn switch_extras(data: Vec<u8>, places: &[String], game: &mut crate::wiiu_stock::Game) -> (Vec<u8>, Option<String>) {
+    let Some((path, theirs)) = places.iter().find_map(|p| game.read(p).map(|d| (p, d))) else { return (data, None) };
     let file = path.rsplit('/').next().unwrap_or(path);
     let fres_name = file.strip_suffix(".sbfres").unwrap_or(file);
     match crate::tex::add_missing_from(&data, &theirs, fres_name) {
-        Ok((d, 0)) => d,
+        Ok((d, 0)) => (d, None),
         Ok((d, n)) => {
-            report.notes.push(format!("{path}: the Switch game's {n} textures the Wii U file doesn't have were added"));
             log::info!("{path}: added the Switch game's {n} textures the Wii U file doesn't have");
-            d
+            (d, Some(format!("{path}: the Switch game's {n} textures the Wii U file doesn't have were added")))
         }
         Err(e) => {
             log::warn!("{path}: couldn't add the Switch game's own textures: {e:#}");
-            data
+            (data, None)
         }
     }
+}
+
+/// A Wii U texture (its Tex1 parts and Tex2 mips) to convert into one Switch `.Tex.sbfres`.
+struct TexJob {
+    stem: String,
+    rel_s: String,
+    tex1: Vec<PathBuf>,
+    tex2: Vec<PathBuf>,
+    place: String,
+    to: PathBuf,
+}
+
+/// Converts the textures on every core: an HD pack has thousands, and one at a time kept a single core busy
+/// (#12 on SWMMPlus). Each result is written as soon as it's done, so they're never all in memory at once.
+fn convert_textures(jobs: Vec<TexJob>, romfs: Option<&Path>, report: &mut Report) -> Result<()> {
+    use rayon::prelude::*;
+    struct Done {
+        rel_s: String,
+        result: std::result::Result<(usize, Vec<String>), String>,
+    }
+    let done: Vec<Done> = jobs
+        .into_par_iter()
+        .map_init(
+            || crate::wiiu_stock::Game::new(romfs),
+            |game, job| {
+                let result = (|| -> Result<(usize, Vec<String>)> {
+                    let read = |list: &[PathBuf]| list.iter().map(fs::read).collect::<std::io::Result<Vec<_>>>();
+                    let tex1 = read(&job.tex1)?;
+                    let tex2 = read(&job.tex2)?;
+                    let tex1: Vec<&[u8]> = tex1.iter().map(|p| p.as_slice()).collect();
+                    let tex2: Vec<&[u8]> = tex2.iter().map(|p| p.as_slice()).collect();
+                    let (data, r) = crate::tex::convert_wiiu_split(&job.stem, &tex1, &tex2)?;
+                    let (data, extra) = switch_extras(data, std::slice::from_ref(&job.place), game);
+                    if let Some(p) = job.to.parent() {
+                        fs::create_dir_all(p)?;
+                    }
+                    fs::write(&job.to, data)?;
+                    let mut notes: Vec<String> = r.notes.into_iter().map(|n| format!("{}: {n}", job.stem)).collect();
+                    notes.extend(extra);
+                    Ok((r.textures, notes))
+                })();
+                Done { rel_s: job.rel_s, result: result.map_err(|e| format!("texture: {e:#}")) }
+            },
+        )
+        .collect();
+    for d in done {
+        match d.result {
+            Ok((textures, notes)) => {
+                report.converted += 1;
+                report.textures += textures;
+                report.notes.extend(notes);
+            }
+            Err(e) => report.skipped.push((d.rel_s, e)),
+        }
+    }
+    Ok(())
 }
 
 impl Report {
@@ -975,6 +1037,7 @@ fn convert_mod_sharing(
         report.shared_model_dirs.extend(base_models.clone());
         let mut files = Vec::new();
         walk(&src, &mut files);
+        let mut textures: Vec<TexJob> = Vec::new();
         for f in files {
             let rel_raw = f.strip_prefix(&src).context("path")?;
             let rel_fixed = game_case(rel_raw, romfs, &mut case_cache);
@@ -1000,40 +1063,28 @@ fn convert_mod_sharing(
                 if lead == 0 && in_packs.contains(stem.as_str()) && !part("Tex2", 0).is_file() {
                     continue;
                 }
-                let mut parts = Vec::new();
-                for k in lead.. {
-                    match fs::read(part("Tex1", k)) {
-                        Ok(d) => parts.push(d),
-                        Err(_) if k == 0 => {}
-                        Err(_) => break,
-                    }
-                }
-                let mut tex2 = Vec::new();
-                for k in 0.. {
-                    match fs::read(part("Tex2", k)) {
-                        Ok(d) => tex2.push(d),
-                        Err(_) if k == 0 => {}
-                        Err(_) => break,
-                    }
-                }
-                let parts: Vec<&[u8]> = parts.iter().map(|p| p.as_slice()).collect();
-                let tex2: Vec<&[u8]> = tex2.iter().map(|p| p.as_slice()).collect();
-                match crate::tex::convert_wiiu_split(&stem, &parts, &tex2) {
-                    Ok((data, r)) => {
-                        let dir = rel_s.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
-                        let places = [format!("{prefix}{dir}{stem}.Tex.sbfres")];
-                        let data = with_switch_extras(data, &places, &mut report);
-                        let to = dst.join(rel).with_file_name(format!("{stem}.Tex.sbfres"));
-                        if let Some(p) = to.parent() {
-                            fs::create_dir_all(p)?;
+                // Textures don't depend on each other: they're converted together below, on every core.
+                let parts_of = |kind: &str, from: u32| {
+                    let mut found = Vec::new();
+                    for k in from.. {
+                        let p = part(kind, k);
+                        if p.is_file() {
+                            found.push(p);
+                        } else if k != 0 {
+                            break;
                         }
-                        fs::write(to, data)?;
-                        report.converted += 1;
-                        report.textures += r.textures;
-                        report.notes.extend(r.notes.into_iter().map(|n| format!("{stem}: {n}")));
                     }
-                    Err(e) => report.skipped.push((rel_s, format!("texture: {e:#}"))),
-                }
+                    found
+                };
+                let dir = rel_s.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
+                textures.push(TexJob {
+                    tex1: parts_of("Tex1", lead),
+                    tex2: parts_of("Tex2", 0),
+                    place: format!("{prefix}{dir}{stem}.Tex.sbfres"),
+                    to: dst.join(rel).with_file_name(format!("{stem}.Tex.sbfres")),
+                    stem,
+                    rel_s,
+                });
                 continue;
             }
             let data = fs::read(&f)?;
@@ -1048,6 +1099,7 @@ fn convert_mod_sharing(
                 Err(why) => report.leave_out(rel_s, why),
             }
         }
+        convert_textures(textures, romfs, &mut report)?;
         for (stem, names) in std::mem::take(&mut report.neutral) {
             let tex = format!("{stem}.Tex.sbfres");
             let path = dst.join(&tex);
