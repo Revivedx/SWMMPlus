@@ -22,11 +22,12 @@ pub enum Page {
     Luts,
     Profiles,
     Compat,
+    Cheats,
     Settings,
 }
 
 impl Page {
-    pub const MAIN: [Page; 5] = [Page::Home, Page::Browse, Page::Luts, Page::Profiles, Page::Compat];
+    pub const MAIN: [Page; 6] = [Page::Home, Page::Browse, Page::Luts, Page::Profiles, Page::Compat, Page::Cheats];
 
     pub fn icon(self) -> Icon {
         match self {
@@ -35,6 +36,7 @@ impl Page {
             Page::Luts => Icon::Palette,
             Page::Profiles => Icon::People,
             Page::Compat => Icon::ListCheck,
+            Page::Cheats => Icon::Bolt,
             Page::Settings => Icon::Gear,
         }
     }
@@ -46,6 +48,7 @@ impl Page {
             Page::Luts => "SW_Page_Luts",
             Page::Profiles => "SW_Page_Profiles",
             Page::Compat => "SW_Page_Compat",
+            Page::Cheats => "SW_Page_Cheats",
             Page::Settings => "SW_Page_Settings",
         }
         .localize()
@@ -434,6 +437,10 @@ impl App {
                     Page::Compat => {
                         page_header(ui, page);
                         self.render_compat(ui);
+                    }
+                    Page::Cheats => {
+                        page_header(ui, page);
+                        self.render_cheats(ui);
                     }
                     Page::Settings => {
                         page_header(ui, page);

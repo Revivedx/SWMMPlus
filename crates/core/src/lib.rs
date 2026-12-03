@@ -1,6 +1,7 @@
 #![deny(clippy::unwrap_used)]
 
 pub mod bnp;
+pub mod cheats;
 pub mod button_icons;
 pub mod compat;
 pub mod conflicts;

@@ -4,6 +4,7 @@ mod dialogs;
 mod frame;
 mod intro;
 mod browser;
+mod cheats;
 mod luts;
 mod compat;
 mod conflicts;
@@ -241,6 +242,7 @@ pub struct App {
     luts: RefCell<luts::LutState>,
     conflicts: RefCell<conflicts::ConflictCache>,
     compat: RefCell<compat::CompatState>,
+    cheats: RefCell<cheats::CheatsState>,
     game_status: frame::GameStatus,
     focused: FocusedPane,
     error: Option<anyhow_ext::Error>,
@@ -344,6 +346,7 @@ impl App {
             luts: RefCell::new(luts::LutState::default()),
             conflicts: Default::default(),
             compat: Default::default(),
+            cheats: Default::default(),
             game_status: frame::GameStatus::check(&core),
             focused: FocusedPane::None,
             error: None,
