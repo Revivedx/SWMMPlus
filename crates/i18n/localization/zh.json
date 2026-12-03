@@ -231,5 +231,9 @@
   "SW_Saves_Restore_Confirm": "用此备份替换当前存档?SWMM+ 会先备份当前存档。恢复前请关闭 Savage Wind。",
   "SW_Saves_BackedUp": "存档已备份",
   "SW_Saves_Nothing": "存档自上次备份后没有变化",
-  "SW_Saves_Restored": "存档已恢复"
+  "SW_Saves_Restored": "存档已恢复",
+  "Browse_Platform": "平台",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "所有平台"
 }

@@ -25,7 +25,8 @@ use swmm_core::source::SourceInfo;
 
 use super::{chrome, App, Message};
 
-const GAME_ID: u64 = 6386;
+const SWITCH_GAME: u64 = 6386;
+const WIIU_GAME: u64 = 5866;
 /// GameBanana's page: its search and its game feed give at most 15 mods a page, whatever is asked.
 const PER_PAGE: u32 = 15;
 /// The most GameBanana pages one page of the browser shows (a big window), and how long a new window size must
@@ -61,6 +62,32 @@ impl BrowseSort {
             BrowseSort::Popular | BrowseSort::Downloads => "default",
             BrowseSort::Newest => "new",
             BrowseSort::Updated => "updated",
+        }
+    }
+}
+
+/// Which GameBanana games Browse lists: Wii U mods are converted when they're installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowsePlatform {
+    Switch,
+    WiiU,
+    All,
+}
+
+impl BrowsePlatform {
+    fn key(self) -> &'static str {
+        match self {
+            BrowsePlatform::Switch => "Browse_Platform_Switch",
+            BrowsePlatform::WiiU => "Browse_Platform_WiiU",
+            BrowsePlatform::All => "Browse_Platform_All",
+        }
+    }
+
+    fn games(self) -> &'static [u64] {
+        match self {
+            BrowsePlatform::Switch => &[SWITCH_GAME],
+            BrowsePlatform::WiiU => &[WIIU_GAME],
+            BrowsePlatform::All => &[SWITCH_GAME, WIIU_GAME],
         }
     }
 }
@@ -121,6 +148,7 @@ enum BrowseEvent {
 pub struct BrowserState {
     query: String,
     sort: BrowseSort,
+    platform: BrowsePlatform,
     page: u32,
     results: Vec<BrowseMod>,
     has_more: bool,
@@ -152,6 +180,7 @@ impl Default for BrowserState {
         Self {
             query: String::new(),
             sort: BrowseSort::Popular,
+            platform: BrowsePlatform::Switch,
             page: 1,
             results: Vec::new(),
             has_more: false,
@@ -295,19 +324,44 @@ fn parse_mod(value: &Value) -> Option<BrowseMod> {
     })
 }
 
-fn fetch_page(query: &str, sort: BrowseSort, page: u32) -> Result<(Vec<BrowseMod>, bool)> {
-    let key = format!("{}|{}|{page}", query.trim().to_lowercase(), sort.key());
+fn fetch_page(query: &str, sort: BrowseSort, platform: BrowsePlatform, page: u32) -> Result<(Vec<BrowseMod>, bool)> {
+    let key = format!("{}|{}|{}|{page}", query.trim().to_lowercase(), sort.key(), platform.key());
     if let Some(result) = cached(&*PAGE_CACHE, &key) {
         return Ok(result);
     }
-    let result = fetch_page_uncached(query, sort, page)?;
+    let result = fetch_page_uncached(query, sort, platform, page)?;
     remember(&*PAGE_CACHE, key, result.clone());
     Ok(result)
 }
 
-fn fetch_page_uncached(query: &str, sort: BrowseSort, page: u32) -> Result<(Vec<BrowseMod>, bool)> {
+/// The page of each game the filter takes in, the lists woven together (SWMM 0.2, by fud).
+fn fetch_page_uncached(query: &str, sort: BrowseSort, platform: BrowsePlatform, page: u32) -> Result<(Vec<BrowseMod>, bool)> {
+    let mut lists = Vec::new();
+    let mut more = false;
+    for &game in platform.games() {
+        let (mods, game_more) = fetch_game_page(query, sort, game, page)?;
+        more |= game_more;
+        lists.push(mods);
+    }
+    if lists.len() == 1 {
+        return Ok((lists.pop().unwrap_or_default(), more));
+    }
+    let mut mods: Vec<BrowseMod> = Vec::new();
+    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
+    for i in 0..longest {
+        mods.extend(lists.iter().filter_map(|l| l.get(i).cloned()));
+    }
+    if query.trim().is_empty() && sort == BrowseSort::Popular {
+        mods.sort_by_key(|m| std::cmp::Reverse(m.likes));
+    }
+    Ok((mods, more))
+}
+
+fn fetch_game_page(query: &str, sort: BrowseSort, game: u64, page: u32) -> Result<(Vec<BrowseMod>, bool)> {
+    // The Switch game's page also lists mods for emulators of other versions: "switch" in the name keeps them out.
+    let switch_word = game == SWITCH_GAME;
     let mut search = query.trim().to_string();
-    if !search.to_lowercase().contains("switch") {
+    if switch_word && !search.to_lowercase().contains("switch") {
         if !search.is_empty() {
             search.push(' ');
         }
@@ -315,20 +369,23 @@ fn fetch_page_uncached(query: &str, sort: BrowseSort, page: u32) -> Result<(Vec<
     }
     let url = if sort == BrowseSort::Downloads {
         // The search has no order by downloads; the list of the game's mods has, with a filter on the name.
-        let name = if query.trim().is_empty() { "switch" } else { query.trim() };
+        let name = if !query.trim().is_empty() { query.trim() } else if switch_word { "switch" } else { "" };
+        let filter = if name.is_empty() {
+            std::string::String::new()
+        } else {
+            format!("&_aFilters%5BGeneric_Name%5D=contains,{}", encode(name))
+        };
         format!(
-            "{API}/Mod/Index?_nPage={page}&_nPerpage={PER_PAGE}&_aFilters%5BGeneric_Game%5D={GAME_ID}&\
-             _sSort=Generic_MostDownloaded&_aFilters%5BGeneric_Name%5D=contains,{}",
-            encode(name)
+            "{API}/Mod/Index?_nPage={page}&_nPerpage={PER_PAGE}&_aFilters%5BGeneric_Game%5D={game}&_sSort=Generic_MostDownloaded{filter}"
         )
     } else if search.is_empty() {
         format!(
-            "{API}/Game/{GAME_ID}/Subfeed?_nPage={page}&_nPerpage={PER_PAGE}&_sSort={}&_csvModelInclusions=Mod",
+            "{API}/Game/{game}/Subfeed?_nPage={page}&_nPerpage={PER_PAGE}&_sSort={}&_csvModelInclusions=Mod",
             sort.api()
         )
     } else {
         format!(
-            "{API}/Util/Search/Results?_sModelName=Mod&_sOrder={}&_idGameRow={GAME_ID}&_sSearchString={}&_nPage={page}&_nPerpage={PER_PAGE}",
+            "{API}/Util/Search/Results?_sModelName=Mod&_sOrder={}&_idGameRow={game}&_sSearchString={}&_nPage={page}&_nPerpage={PER_PAGE}",
             match sort {
                 BrowseSort::Popular | BrowseSort::Downloads => "best_match",
                 BrowseSort::Newest | BrowseSort::Updated => "date",
@@ -705,14 +762,14 @@ impl BrowserState {
         let request = self.request;
         self.loading = true;
         self.error = None;
-        let (query, sort, page, chunks) = (self.query.clone(), self.sort, self.page, self.chunks);
+        let (query, sort, platform, page, chunks) = (self.query.clone(), self.sort, self.platform, self.page, self.chunks);
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             // This page is GameBanana's pages (page - 1) * chunks + 1 ..= page * chunks.
             let first = (page - 1) * chunks + 1;
             let mut result: Result<(Vec<BrowseMod>, bool)> = Ok((Vec::new(), false));
             for api_page in first..first + chunks {
-                match fetch_page(&query, sort, api_page) {
+                match fetch_page(&query, sort, platform, api_page) {
                     Ok((mods, more)) => {
                         if let Ok((all, has_more)) = &mut result {
                             all.extend(mods);
@@ -879,6 +936,27 @@ impl App {
                         && !picked
                     {
                         state.sort = sort;
+                        changed = true;
+                    }
+                }
+                ui.add_space(6.0);
+                ui.label(RichText::new("Browse_Platform".localize()).size(12.0).color(palette.muted));
+                ui.add_space(2.0);
+                let current_platform = state.platform;
+                for platform in [BrowsePlatform::Switch, BrowsePlatform::WiiU, BrowsePlatform::All] {
+                    let picked = platform == current_platform;
+                    let job = swmm_widgets::icons::icon_text_job(
+                        ui,
+                        if picked { Icon::Check } else { Icon::Blank },
+                        &platform.key().localize(),
+                        Some(if picked { palette.text } else { palette.muted }),
+                    );
+                    if ui
+                        .add(egui::Button::new(job).frame(false).min_size(Vec2::new(filter_width + 40.0, 28.0)))
+                        .clicked()
+                        && !picked
+                    {
+                        state.platform = platform;
                         changed = true;
                     }
                 }

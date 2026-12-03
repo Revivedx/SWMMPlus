@@ -287,5 +287,9 @@
   "SW_Saves_Restore_Confirm": "Replace your current saves with this backup? SWMM+ backs up the current saves first. Close Savage Wind before restoring.",
   "SW_Saves_BackedUp": "Saves backed up",
   "SW_Saves_Nothing": "Your saves haven't changed since the last backup",
-  "SW_Saves_Restored": "Saves restored"
+  "SW_Saves_Restored": "Saves restored",
+  "Browse_Platform": "Platform",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "All platforms"
 }

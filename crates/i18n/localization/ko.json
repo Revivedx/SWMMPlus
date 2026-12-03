@@ -231,5 +231,9 @@
   "SW_Saves_Restore_Confirm": "현재 세이브를 이 백업으로 바꿀까요? SWMM이 먼저 현재 세이브를 백업합니다. 복원하기 전에 Savage Wind를 닫으세요.",
   "SW_Saves_BackedUp": "세이브를 백업했습니다",
   "SW_Saves_Nothing": "마지막 백업 이후 세이브가 바뀌지 않았습니다",
-  "SW_Saves_Restored": "세이브를 복원했습니다"
+  "SW_Saves_Restored": "세이브를 복원했습니다",
+  "Browse_Platform": "플랫폼",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "모든 플랫폼"
 }

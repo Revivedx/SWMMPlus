@@ -231,5 +231,9 @@
   "SW_Saves_Restore_Confirm": "現在のセーブをこのバックアップで置き換えますか?SWMMは先に現在のセーブをバックアップします。復元する前にSavage Windを閉じてください。",
   "SW_Saves_BackedUp": "セーブをバックアップしました",
   "SW_Saves_Nothing": "前回のバックアップからセーブは変更されていません",
-  "SW_Saves_Restored": "セーブを復元しました"
+  "SW_Saves_Restored": "セーブを復元しました",
+  "Browse_Platform": "プラットフォーム",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "すべてのプラットフォーム"
 }

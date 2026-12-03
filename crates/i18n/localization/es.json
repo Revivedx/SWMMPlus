@@ -287,5 +287,9 @@
   "SW_Saves_Restore_Confirm": "¿Reemplazar tus partidas actuales con esta copia? SWMM+ copia primero las partidas actuales. Cierra Savage Wind antes de restaurar.",
   "SW_Saves_BackedUp": "Partidas copiadas",
   "SW_Saves_Nothing": "Tus partidas no han cambiado desde la última copia",
-  "SW_Saves_Restored": "Partidas restauradas"
+  "SW_Saves_Restored": "Partidas restauradas",
+  "Browse_Platform": "Plataforma",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "Todas las plataformas"
 }

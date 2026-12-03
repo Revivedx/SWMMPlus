@@ -231,5 +231,9 @@
   "SW_Saves_Restore_Confirm": "Deine aktuellen Spielstände durch diese Sicherung ersetzen? SWMM+ sichert die aktuellen Spielstände vorher. Schließe Savage Wind vor dem Wiederherstellen.",
   "SW_Saves_BackedUp": "Spielstände gesichert",
   "SW_Saves_Nothing": "Deine Spielstände haben sich seit der letzten Sicherung nicht geändert",
-  "SW_Saves_Restored": "Spielstände wiederhergestellt"
+  "SW_Saves_Restored": "Spielstände wiederhergestellt",
+  "Browse_Platform": "Plattform",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "Alle Plattformen"
 }

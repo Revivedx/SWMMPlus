@@ -231,5 +231,9 @@
   "SW_Saves_Restore_Confirm": "Sostituire i salvataggi attuali con questa copia? SWMM+ copia prima i salvataggi attuali. Chiudi Savage Wind prima di ripristinare.",
   "SW_Saves_BackedUp": "Salvataggi copiati",
   "SW_Saves_Nothing": "I tuoi salvataggi non sono cambiati dall'ultima copia",
-  "SW_Saves_Restored": "Salvataggi ripristinati"
+  "SW_Saves_Restored": "Salvataggi ripristinati",
+  "Browse_Platform": "Piattaforma",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "Tutte le piattaforme"
 }

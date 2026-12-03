@@ -231,5 +231,9 @@
   "SW_Saves_Restore_Confirm": "Je huidige opslagbestanden vervangen door deze back-up? SWMM+ maakt eerst een back-up van de huidige. Sluit Savage Wind voordat je terugzet.",
   "SW_Saves_BackedUp": "Opslagbestanden geback-upt",
   "SW_Saves_Nothing": "Je opslagbestanden zijn niet veranderd sinds de laatste back-up",
-  "SW_Saves_Restored": "Opslagbestanden teruggezet"
+  "SW_Saves_Restored": "Opslagbestanden teruggezet",
+  "Browse_Platform": "Platform",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "Alle platforms"
 }

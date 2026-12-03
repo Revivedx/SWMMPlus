@@ -231,5 +231,9 @@
   "SW_Saves_Restore_Confirm": "Заменить текущие сохранения этой копией? SWMM+ сначала скопирует текущие сохранения. Закройте Savage Wind перед восстановлением.",
   "SW_Saves_BackedUp": "Сохранения скопированы",
   "SW_Saves_Nothing": "Сохранения не изменились с прошлой копии",
-  "SW_Saves_Restored": "Сохранения восстановлены"
+  "SW_Saves_Restored": "Сохранения восстановлены",
+  "Browse_Platform": "Платформа",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "Все платформы"
 }

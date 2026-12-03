@@ -231,5 +231,9 @@
   "SW_Saves_Restore_Confirm": "Remplacer vos sauvegardes actuelles par cette copie ? SWMM+ copie d'abord les sauvegardes actuelles. Fermez Savage Wind avant de restaurer.",
   "SW_Saves_BackedUp": "Sauvegardes copiées",
   "SW_Saves_Nothing": "Vos sauvegardes n'ont pas changé depuis la dernière copie",
-  "SW_Saves_Restored": "Sauvegardes restaurées"
+  "SW_Saves_Restored": "Sauvegardes restaurées",
+  "Browse_Platform": "Plateforme",
+  "Browse_Platform_Switch": "Switch",
+  "Browse_Platform_WiiU": "Wii U",
+  "Browse_Platform_All": "Toutes les plateformes"
 }
