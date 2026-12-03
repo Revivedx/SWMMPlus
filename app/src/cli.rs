@@ -184,8 +184,9 @@ impl Runner {
     // Anything the window accepts: a packaged mod, a BNP, an archive or a folder of game files (import.rs).
     fn check_mod(&self, path: &Path) -> Result<Option<PathBuf>> {
         let (mod_, path) = match ModReader::open_peek(path, vec![]) {
-            Ok(mod_) => (mod_, path.to_path_buf()),
-            Err(e) => {
+            Ok(mod_) if !swmm_core::import::is_wiiu_meta(&self.core, &mod_.meta) => (mod_, path.to_path_buf()),
+            other => {
+                let e = other.err().map(|e| e.to_string()).unwrap_or_else(|| "a package made for Wii U".into());
                 let converted = swmm_core::import::convert_any(&self.core, path, None)
                     .with_context(|| format!("Could not open {} as a mod ({e})", path.display()))?;
                 (

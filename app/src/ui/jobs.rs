@@ -167,6 +167,13 @@ fn read_any_mod(core: &Manager, path: &Path, meta: Option<Meta>) -> Result<Mod> 
         Err(anyhow_ext::anyhow!("Converting with provided details"))
     };
     let mod_ = match direct {
+        // A package made for Wii U is converted for the Switch game (SWMM 0.2, by fud).
+        Ok(reader) if swmm_core::import::is_wiiu_meta(core, &reader.meta) => {
+            log::info!("{} is a package made for Wii U: converting it", path.display());
+            let converted = swmm_core::import::convert_any(core, path, None)
+                .context("Failed to convert the Wii U package")?;
+            Mod::from_reader(ModReader::open_peek(converted, vec![]).context("Failed to open converted mod")?)
+        }
         Ok(reader) => Mod::from_reader(reader),
         Err(err) => {
             log::info!("Not a packaged mod ({err}), looking inside it");

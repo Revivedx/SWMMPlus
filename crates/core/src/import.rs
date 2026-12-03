@@ -99,13 +99,19 @@ fn convert_inner(
         if ext == "bnp" {
             return crate::bnp::convert_bnp(core, path);
         }
-        if ext == "zip" && ModReader::open_peek(path, vec![]).is_ok() {
-            crate::origin::came_as("packaged");
-            return Ok(path.to_path_buf());
+        if let Ok(reader) = (ext == "zip").then(|| ModReader::open_peek(path, vec![])).transpose() {
+            if let Some(reader) = reader {
+                crate::origin::came_as("packaged");
+                // A package made for Wii U is unpacked and converted; a Switch one goes in as it is.
+                if is_wiiu_meta(core, &reader.meta) {
+                    return package(core, &extract_archive(path, &ext)?);
+                }
+                return Ok(path.to_path_buf());
+            }
         }
     } else if is_ukmm_dir(path) {
         crate::origin::came_as("packaged");
-        return zip_folder(path);
+        return package(core, path);
     }
 
     let dir = if path.is_dir() {
@@ -125,7 +131,7 @@ fn convert_inner(
     if let Some(found) = dirs.iter().find(|d| is_ukmm_dir(d)) {
         log::info!("Found a packaged mod at {}", found.display());
         crate::origin::came_as("packaged");
-        return zip_folder(found);
+        return package(core, found);
     }
     if let Some(found) = dirs.iter().find(|d| is_bnp_dir(d)) {
         log::info!("Found a BNP folder at {}", found.display());
@@ -296,6 +302,25 @@ fn dirs_breadth_first(root: &Path) -> Vec<PathBuf> {
         queue.extend(children.into_iter().map(|c| (c, depth + 1)));
     }
     out
+}
+
+/// Whether a package was made for Wii U while SWMM+ plays the Switch game.
+pub fn is_wiiu_meta(core: &crate::core::Manager, meta: &Meta) -> bool {
+    meta.platform == ModPlatform::Specific(Endian::Big)
+        && Endian::from(core.settings().current_mode) == Endian::Little
+}
+
+/// Zips an unpacked UKMM package, converting it first when it was made for Wii U (SWMM 0.2, by fud).
+fn package(core: &crate::core::Manager, dir: &Path) -> Result<PathBuf> {
+    let mode: Endian = core.settings().current_mode.into();
+    if mode == Endian::Little && crate::wiiu_package::is_wiiu(dir) {
+        log::info!("Converting a UKMM package made for Wii U");
+        let game = crate::savage_wind::current_game_files(&core.settings()).ok();
+        let report = crate::wiiu_package::convert_dir(dir, game.as_ref().map(|g| g.romfs.as_path()))
+            .context("Couldn't convert the Wii U package")?;
+        crate::wiiu::note_package(report.converted, report.textures, report.stock, report.skipped);
+    }
+    zip_folder(dir)
 }
 
 pub(crate) fn files_in(root: &Path) -> Vec<PathBuf> {

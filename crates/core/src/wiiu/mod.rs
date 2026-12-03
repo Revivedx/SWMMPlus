@@ -101,6 +101,16 @@ pub fn convert_tree_to(root: &Path, content: &str, aoc: &str, game: &[PathBuf]) 
     Ok(report)
 }
 
+/// What converting a UKMM package made for Wii U did (crate::wiiu_package), for the log and the player.
+pub fn note_package(converted: usize, textures: usize, stock: usize, left_out: Vec<(String, String)>) {
+    crate::origin::is_wii_u();
+    let report = Report { converted, textures, stock, left_out };
+    for line in report.lines() {
+        log::info!("{line}");
+    }
+    NOTES.lock().extend(report.lines());
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
