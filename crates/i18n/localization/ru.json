@@ -219,5 +219,17 @@
   "SW_Crash_Disable": "Выключить их",
   "SW_Crash_Disable_Desc": "Отключить перечисленные моды и сыграть снова",
   "SW_Crash_OpenLog": "Открыть журнал",
-  "SW_Crash_Copy": "Копировать"
+  "SW_Crash_Copy": "Копировать",
+  "SW_Saves": "Сохранения",
+  "SW_Saves_Auto": "Копировать сохранения при запуске",
+  "SW_Saves_Auto_Desc": "SWMM+ копирует ваши сохранения перед запуском Savage Wind, если они изменились с прошлой копии. Хранятся 10 последних.",
+  "SW_Saves_NotFound": "Папка сохранений Savage Wind не найдена",
+  "SW_Saves_BackupNow": "Скопировать сейчас",
+  "SW_Saves_OpenFolder": "Открыть копии",
+  "SW_Saves_None": "Копий пока нет",
+  "SW_Saves_Restore": "Восстановить",
+  "SW_Saves_Restore_Confirm": "Заменить текущие сохранения этой копией? SWMM+ сначала скопирует текущие сохранения. Закройте Savage Wind перед восстановлением.",
+  "SW_Saves_BackedUp": "Сохранения скопированы",
+  "SW_Saves_Nothing": "Сохранения не изменились с прошлой копии",
+  "SW_Saves_Restored": "Сохранения восстановлены"
 }

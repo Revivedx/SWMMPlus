@@ -712,6 +712,39 @@ impl App {
                     ctx.request_repaint();
                 }
                 Message::CloseCrash => self.crash = None,
+                Message::BackupSaves => {
+                    self.do_task(|core| {
+                        let settings = core.settings().clone();
+                        let dir = swmm_core::saves::save_dir(&settings)
+                            .context("Savage Wind's save folder wasn't found. Check Savage Wind's location in Settings.")?;
+                        let made = swmm_core::saves::backup(&dir, false)?;
+                        Ok(Message::SavesChanged(Some(
+                            if made.is_some() { "SW_Saves_BackedUp" } else { "SW_Saves_Nothing" }.localize().into(),
+                        )))
+                    });
+                }
+                Message::RestoreSaves(path) => {
+                    self.do_task(move |core| {
+                        if jobs::game_running() {
+                            anyhow_ext::bail!("Close Savage Wind before restoring a backup of your saves.");
+                        }
+                        let settings = core.settings().clone();
+                        let dir = swmm_core::saves::save_dir(&settings).context("Savage Wind's save folder wasn't found")?;
+                        swmm_core::saves::restore(&dir, &path)?;
+                        Ok(Message::SavesChanged(Some("SW_Saves_Restored".localize().into())))
+                    });
+                }
+                Message::SavesChanged(note) => {
+                    self.busy.set(false);
+                    *self.saves.borrow_mut() = None;
+                    if let Some(note) = note {
+                        self.toasts.add({
+                            let mut toast = Toast::success(note);
+                            toast.set_duration(Some(Duration::new(3, 0)));
+                            toast
+                        });
+                    }
+                }
                 Message::Notice(msg) => {
                     self.toasts.add({
                         let mut toast = Toast::warning(msg);

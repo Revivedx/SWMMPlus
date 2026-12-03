@@ -306,8 +306,10 @@ pub fn launch_savage_wind(core: &Manager, mods: Vec<Mod>, dirty: Manifest) -> Re
         .context("Failed to deploy the mods before starting Savage Wind")?;
     after_deploy(core);
     let settings = core.settings().clone();
+    backup_saves_before_launch(&settings);
     let child = swmm_core::savage_wind::launch(&settings)?;
     log::info!("Savage Wind started (process {})", child.id());
+    GAME_RUNNING.store(true, std::sync::atomic::Ordering::Relaxed);
     // If it closes with an error, the mods its log names are offered to turn off (SWMM 0.2, by fud).
     let mods: Vec<Mod> = core.mod_manager().all_mods().collect();
     std::thread::spawn(move || watch_game(child, settings, mods));
@@ -333,8 +335,32 @@ fn wait_until_log_is_quiet(settings: &swmm_core::settings::Settings) {
     }
 }
 
+pub static GAME_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a Savage Wind SWMM+ started is still running.
+pub fn game_running() -> bool {
+    GAME_RUNNING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn backup_saves_before_launch(settings: &swmm_core::settings::Settings) {
+    if !settings.savage_wind.backup_saves {
+        return;
+    }
+    let Some(dir) = swmm_core::saves::save_dir(settings) else {
+        return;
+    };
+    log::info!("Backing up the saves");
+    match swmm_core::saves::backup(&dir, true) {
+        Ok(Some(path)) => log::info!("Saves backed up to {}", path.display()),
+        Ok(None) => {}
+        Err(e) => log::warn!("Couldn't back up the saves: {e:?}"),
+    }
+}
+
 fn watch_game(mut child: std::process::Child, settings: swmm_core::settings::Settings, mods: Vec<Mod>) {
-    let Ok(status) = child.wait() else {
+    let waited = child.wait();
+    GAME_RUNNING.store(false, std::sync::atomic::Ordering::Relaxed);
+    let Ok(status) = waited else {
         return;
     };
     let exit_ok = status.success();

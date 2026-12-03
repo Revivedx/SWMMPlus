@@ -219,5 +219,17 @@
   "SW_Crash_Disable": "关闭这些模组",
   "SW_Crash_Disable_Desc": "停用上面列出的模组,然后再试一次",
   "SW_Crash_OpenLog": "打开日志",
-  "SW_Crash_Copy": "复制"
+  "SW_Crash_Copy": "复制",
+  "SW_Saves": "存档",
+  "SW_Saves_Auto": "游戏时备份存档",
+  "SW_Saves_Auto_Desc": "如果存档自上次备份后有变化,SWMM+ 会在启动 Savage Wind 前复制存档。保留最新的 10 份。",
+  "SW_Saves_NotFound": "找不到 Savage Wind 的存档文件夹",
+  "SW_Saves_BackupNow": "立即备份",
+  "SW_Saves_OpenFolder": "打开备份",
+  "SW_Saves_None": "还没有备份",
+  "SW_Saves_Restore": "恢复",
+  "SW_Saves_Restore_Confirm": "用此备份替换当前存档?SWMM+ 会先备份当前存档。恢复前请关闭 Savage Wind。",
+  "SW_Saves_BackedUp": "存档已备份",
+  "SW_Saves_Nothing": "存档自上次备份后没有变化",
+  "SW_Saves_Restored": "存档已恢复"
 }

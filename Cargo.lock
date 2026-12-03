@@ -5575,6 +5575,7 @@ dependencies = [
  "anyhow",
  "anyhow_ext",
  "botw-utils",
+ "chrono",
  "dashmap",
  "dirs2",
  "fs-err",

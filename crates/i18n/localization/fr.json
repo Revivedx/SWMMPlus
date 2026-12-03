@@ -219,5 +219,17 @@
   "SW_Crash_Disable": "Les désactiver",
   "SW_Crash_Disable_Desc": "Désactiver les mods ci-dessus, puis rejouer",
   "SW_Crash_OpenLog": "Ouvrir le journal",
-  "SW_Crash_Copy": "Copier"
+  "SW_Crash_Copy": "Copier",
+  "SW_Saves": "Sauvegardes",
+  "SW_Saves_Auto": "Copier les sauvegardes au lancement",
+  "SW_Saves_Auto_Desc": "SWMM+ copie vos sauvegardes avant de lancer Savage Wind si elles ont changé depuis la dernière copie. Les 10 plus récentes sont conservées.",
+  "SW_Saves_NotFound": "Le dossier de sauvegardes de Savage Wind est introuvable",
+  "SW_Saves_BackupNow": "Copier maintenant",
+  "SW_Saves_OpenFolder": "Ouvrir les copies",
+  "SW_Saves_None": "Aucune copie pour l'instant",
+  "SW_Saves_Restore": "Restaurer",
+  "SW_Saves_Restore_Confirm": "Remplacer vos sauvegardes actuelles par cette copie ? SWMM+ copie d'abord les sauvegardes actuelles. Fermez Savage Wind avant de restaurer.",
+  "SW_Saves_BackedUp": "Sauvegardes copiées",
+  "SW_Saves_Nothing": "Vos sauvegardes n'ont pas changé depuis la dernière copie",
+  "SW_Saves_Restored": "Sauvegardes restaurées"
 }

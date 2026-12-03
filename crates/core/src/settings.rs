@@ -287,6 +287,8 @@ pub struct SavageWindSettings {
     pub browse_gamebanana: bool,
     /// Look for a newer SWMM+ on GitHub when the window opens.
     pub check_updates: bool,
+    /// Also copy the saves before SWMM+ starts Savage Wind. Off at first: Savage Wind backs them up itself at each start.
+    pub backup_saves: bool,
 }
 
 impl Default for SavageWindSettings {
@@ -296,6 +298,7 @@ impl Default for SavageWindSettings {
             data_dir: None,
             browse_gamebanana: true,
             check_updates: true,
+            backup_saves: false,
         }
     }
 }

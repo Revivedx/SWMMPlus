@@ -219,5 +219,17 @@
   "SW_Crash_Disable": "이 모드 끄기",
   "SW_Crash_Disable_Desc": "위 모드를 비활성화한 뒤 다시 플레이합니다",
   "SW_Crash_OpenLog": "로그 열기",
-  "SW_Crash_Copy": "복사"
+  "SW_Crash_Copy": "복사",
+  "SW_Saves": "세이브",
+  "SW_Saves_Auto": "플레이할 때 세이브 백업",
+  "SW_Saves_Auto_Desc": "마지막 복사 이후 바뀌었다면 Savage Wind를 시작하기 전에 SWMM이 세이브를 복사합니다. 최신 10개를 보관합니다.",
+  "SW_Saves_NotFound": "Savage Wind 세이브 폴더를 찾지 못했습니다",
+  "SW_Saves_BackupNow": "지금 백업",
+  "SW_Saves_OpenFolder": "백업 열기",
+  "SW_Saves_None": "아직 백업이 없습니다",
+  "SW_Saves_Restore": "복원",
+  "SW_Saves_Restore_Confirm": "현재 세이브를 이 백업으로 바꿀까요? SWMM이 먼저 현재 세이브를 백업합니다. 복원하기 전에 Savage Wind를 닫으세요.",
+  "SW_Saves_BackedUp": "세이브를 백업했습니다",
+  "SW_Saves_Nothing": "마지막 백업 이후 세이브가 바뀌지 않았습니다",
+  "SW_Saves_Restored": "세이브를 복원했습니다"
 }

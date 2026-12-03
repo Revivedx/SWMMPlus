@@ -12,6 +12,7 @@ pub mod maphd;
 pub mod modpack;
 pub mod mods;
 pub mod origin;
+pub mod saves;
 pub mod settings;
 pub mod slim;
 pub mod source;

@@ -275,5 +275,17 @@
   "SW_Crash_Disable": "Desactivarlos",
   "SW_Crash_Disable_Desc": "Desactiva los mods de arriba y vuelve a jugar",
   "SW_Crash_OpenLog": "Abrir registro",
-  "SW_Crash_Copy": "Copiar"
+  "SW_Crash_Copy": "Copiar",
+  "SW_Saves": "Partidas",
+  "SW_Saves_Auto": "Copiar partidas al jugar",
+  "SW_Saves_Auto_Desc": "SWMM+ también copia tus partidas antes de iniciar Savage Wind, si cambiaron desde su última copia, y guarda sus 10 más recientes. Savage Wind ya hace una copia en cada inicio, así que empieza apagado.",
+  "SW_Saves_NotFound": "No se encontró la carpeta de partidas de Savage Wind",
+  "SW_Saves_BackupNow": "Copiar ahora",
+  "SW_Saves_OpenFolder": "Abrir copias",
+  "SW_Saves_None": "Aún no hay copias",
+  "SW_Saves_Restore": "Restaurar",
+  "SW_Saves_Restore_Confirm": "¿Reemplazar tus partidas actuales con esta copia? SWMM+ copia primero las partidas actuales. Cierra Savage Wind antes de restaurar.",
+  "SW_Saves_BackedUp": "Partidas copiadas",
+  "SW_Saves_Nothing": "Tus partidas no han cambiado desde la última copia",
+  "SW_Saves_Restored": "Partidas restauradas"
 }

@@ -127,6 +127,9 @@ pub enum Message {
     CloseChangelog,
     GameCrashed(Box<swmm_core::crash::CrashReport>),
     CloseCrash,
+    BackupSaves,
+    RestoreSaves(PathBuf),
+    SavesChanged(Option<String>),
     Confirm(Box<Message>, String),
     DeleteProfile(String),
     Deploy,
@@ -254,6 +257,7 @@ pub struct App {
     theme_fade: Option<intro::ThemeFade>,
     changelog: Option<String>,
     crash: Option<Box<swmm_core::crash::CrashReport>>,
+    saves: RefCell<Option<(f64, Vec<swmm_core::saves::Backup>)>>,
 }
 
 impl App {
@@ -321,6 +325,7 @@ impl App {
             mods,
             temp_settings,
             crash: None,
+            saves: RefCell::new(None),
             changelog: {
                 let settings = core.settings();
                 let first_run = settings.last_version.is_none() || settings.platform_config().is_none();

@@ -219,5 +219,17 @@
   "SW_Crash_Disable": "Deze uitzetten",
   "SW_Crash_Disable_Desc": "Schakel de mods hierboven uit en speel opnieuw",
   "SW_Crash_OpenLog": "Logboek openen",
-  "SW_Crash_Copy": "Kopiëren"
+  "SW_Crash_Copy": "Kopiëren",
+  "SW_Saves": "Opslagbestanden",
+  "SW_Saves_Auto": "Opslagbestanden back-uppen bij spelen",
+  "SW_Saves_Auto_Desc": "SWMM+ kopieert je opslagbestanden voordat Savage Wind start, als ze sinds de laatste kopie zijn veranderd. De nieuwste 10 worden bewaard.",
+  "SW_Saves_NotFound": "De opslagmap van Savage Wind is niet gevonden",
+  "SW_Saves_BackupNow": "Nu back-uppen",
+  "SW_Saves_OpenFolder": "Back-ups openen",
+  "SW_Saves_None": "Nog geen back-ups",
+  "SW_Saves_Restore": "Terugzetten",
+  "SW_Saves_Restore_Confirm": "Je huidige opslagbestanden vervangen door deze back-up? SWMM+ maakt eerst een back-up van de huidige. Sluit Savage Wind voordat je terugzet.",
+  "SW_Saves_BackedUp": "Opslagbestanden geback-upt",
+  "SW_Saves_Nothing": "Je opslagbestanden zijn niet veranderd sinds de laatste back-up",
+  "SW_Saves_Restored": "Opslagbestanden teruggezet"
 }

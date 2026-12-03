@@ -219,5 +219,17 @@
   "SW_Crash_Disable": "Diese ausschalten",
   "SW_Crash_Disable_Desc": "Die oben genannten Mods deaktivieren und dann erneut spielen",
   "SW_Crash_OpenLog": "Log öffnen",
-  "SW_Crash_Copy": "Kopieren"
+  "SW_Crash_Copy": "Kopieren",
+  "SW_Saves": "Spielstände",
+  "SW_Saves_Auto": "Spielstände beim Spielen sichern",
+  "SW_Saves_Auto_Desc": "SWMM+ kopiert deine Spielstände vor dem Start von Savage Wind, wenn sie sich seit der letzten Kopie geändert haben. Die neuesten 10 werden behalten.",
+  "SW_Saves_NotFound": "Der Spielstand-Ordner von Savage Wind wurde nicht gefunden",
+  "SW_Saves_BackupNow": "Jetzt sichern",
+  "SW_Saves_OpenFolder": "Sicherungen öffnen",
+  "SW_Saves_None": "Noch keine Sicherungen",
+  "SW_Saves_Restore": "Wiederherstellen",
+  "SW_Saves_Restore_Confirm": "Deine aktuellen Spielstände durch diese Sicherung ersetzen? SWMM+ sichert die aktuellen Spielstände vorher. Schließe Savage Wind vor dem Wiederherstellen.",
+  "SW_Saves_BackedUp": "Spielstände gesichert",
+  "SW_Saves_Nothing": "Deine Spielstände haben sich seit der letzten Sicherung nicht geändert",
+  "SW_Saves_Restored": "Spielstände wiederhergestellt"
 }

@@ -275,5 +275,17 @@
   "SW_Crash_Disable": "Turn these off",
   "SW_Crash_Disable_Desc": "Disable the mods listed above, then try playing again",
   "SW_Crash_OpenLog": "Open log",
-  "SW_Crash_Copy": "Copy"
+  "SW_Crash_Copy": "Copy",
+  "SW_Saves": "Saves",
+  "SW_Saves_Auto": "Back up saves when playing",
+  "SW_Saves_Auto_Desc": "SWMM+ also copies your saves before starting Savage Wind, if they changed since its last copy, and keeps its newest 10. Savage Wind already backs them up at each start, so this is off at first.",
+  "SW_Saves_NotFound": "Savage Wind's save folder wasn't found",
+  "SW_Saves_BackupNow": "Back up now",
+  "SW_Saves_OpenFolder": "Open backups",
+  "SW_Saves_None": "No backups yet",
+  "SW_Saves_Restore": "Restore",
+  "SW_Saves_Restore_Confirm": "Replace your current saves with this backup? SWMM+ backs up the current saves first. Close Savage Wind before restoring.",
+  "SW_Saves_BackedUp": "Saves backed up",
+  "SW_Saves_Nothing": "Your saves haven't changed since the last backup",
+  "SW_Saves_Restored": "Saves restored"
 }

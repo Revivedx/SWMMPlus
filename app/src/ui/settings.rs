@@ -199,6 +199,7 @@ impl App {
                         self.settings_game(ui);
                         self.settings_general(ui, &mut theme_change, &mut lang_change);
                         self.settings_mods(ui);
+                        self.settings_saves(ui);
                         self.settings_storage(ui);
                         ui.add_space(56.0);
                     });
@@ -321,6 +322,88 @@ impl App {
         });
     }
 
+    /// Save backups: SWMM+'s, Savage Wind's own and the player's, with restore (SWMM 0.2, by fud).
+    fn settings_saves(&mut self, ui: &mut Ui) {
+        let time = ui.input(|i| i.time);
+        let dir = swmm_core::saves::save_dir(&self.core.settings());
+        let backups = {
+            let mut cache = self.saves.borrow_mut();
+            if cache.as_ref().is_none_or(|(at, _)| time - at > 5.0) {
+                let list = dir.as_deref().map(swmm_core::saves::list).unwrap_or_default();
+                *cache = Some((time, list));
+            }
+            cache.as_ref().map(|(_, list)| list.clone()).unwrap_or_default()
+        };
+        let sender = self.channel.0.clone();
+        let settings = &mut self.temp_settings;
+        group(ui, &"SW_Saves".localize(), |group| {
+            group.row(&"SW_Saves_Auto".localize(), &"SW_Saves_Auto_Desc".localize(), 48.0, |ui| {
+                toggle(ui, &mut settings.savage_wind.backup_saves);
+            });
+            group.block(|ui| {
+                let palette = visuals::palette(ui);
+                let location = match dir.as_ref() {
+                    Some(dir) => dir.display().to_string(),
+                    None => "SW_Saves_NotFound".localize().into_owned(),
+                };
+                ui.add(egui::Label::new(RichText::new(location).size(12.0).color(palette.muted)).truncate());
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(dir.is_some(), egui::Button::new(icon_text_job(ui, Icon::Save, &"SW_Saves_BackupNow".localize(), None)))
+                        .clicked()
+                    {
+                        sender.send(Message::BackupSaves).unwrap_or(());
+                    }
+                    if let Some(dir) = dir.as_ref() {
+                        if ui.icon_text_button("SW_Saves_OpenFolder".localize(), Icon::FolderOpen).clicked() {
+                            let backups = swmm_core::saves::backup_dir(dir);
+                            let target = if backups.is_dir() { backups } else { dir.clone() };
+                            open::that(target).unwrap_or(());
+                        }
+                    }
+                });
+                ui.add_space(10.0);
+                if backups.is_empty() {
+                    ui.label(RichText::new("SW_Saves_None".localize()).size(12.0).color(palette.muted));
+                    return;
+                }
+                for backup in backups.iter().take(8) {
+                    ui.horizontal(|ui| {
+                        ui.label(Icon::Clock.rich(11.0).color(palette.muted));
+                        ui.label(RichText::new(backup_label(&backup.name)).color(palette.text));
+                        let tag = if backup.by_swmm {
+                            "SWMM+"
+                        } else if backup.automatic {
+                            "auto"
+                        } else {
+                            "Savage Wind"
+                        };
+                        ui.label(RichText::new(tag).size(11.0).color(palette.accent_text));
+                        ui.label(
+                            RichText::new(format!("{:.1} MB", backup.size as f64 / 1_048_576.0))
+                                .size(11.0)
+                                .color(palette.muted),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.small_button("SW_Saves_Restore".localize()).clicked() {
+                                sender
+                                    .send(Message::Confirm(
+                                        Box::new(Message::RestoreSaves(backup.path.clone())),
+                                        "SW_Saves_Restore_Confirm".localize().into_owned(),
+                                    ))
+                                    .unwrap_or(());
+                            }
+                        });
+                    });
+                }
+                if backups.len() > 8 {
+                    ui.label(RichText::new(format!("+{}", backups.len() - 8)).size(11.0).color(palette.muted));
+                }
+            });
+        });
+    }
+
     fn settings_general(&mut self, ui: &mut Ui, theme_change: &mut Option<Theme>, lang_change: &mut Option<LocLang>) {
         let current_theme = self.theme;
         let settings = &mut self.temp_settings;
@@ -382,4 +465,15 @@ impl App {
             });
         });
     }
+}
+
+/// "save-20261203-101500" as "2026-12-03 10:15:00".
+fn backup_label(name: &str) -> String {
+    let stamp = name.split_once('-').map(|(_, s)| s).unwrap_or(name);
+    let digits: Vec<char> = stamp.chars().filter(char::is_ascii_digit).take(14).collect();
+    if digits.len() < 14 {
+        return name.to_string();
+    }
+    let part = |a: usize, b: usize| digits[a..b].iter().collect::<String>();
+    format!("{}-{}-{} {}:{}:{}", part(0, 4), part(4, 6), part(6, 8), part(8, 10), part(10, 12), part(12, 14))
 }

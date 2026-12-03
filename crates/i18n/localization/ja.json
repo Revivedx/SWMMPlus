@@ -219,5 +219,17 @@
   "SW_Crash_Disable": "これらをオフにする",
   "SW_Crash_Disable_Desc": "上のModを無効にして、もう一度プレイします",
   "SW_Crash_OpenLog": "ログを開く",
-  "SW_Crash_Copy": "コピー"
+  "SW_Crash_Copy": "コピー",
+  "SW_Saves": "セーブデータ",
+  "SW_Saves_Auto": "プレイ時にセーブをバックアップ",
+  "SW_Saves_Auto_Desc": "前回のコピーから変更があれば、Savage Windを起動する前にSWMMがセーブをコピーします。最新の10件が保存されます。",
+  "SW_Saves_NotFound": "Savage Windのセーブフォルダーが見つかりません",
+  "SW_Saves_BackupNow": "今すぐバックアップ",
+  "SW_Saves_OpenFolder": "バックアップを開く",
+  "SW_Saves_None": "バックアップはまだありません",
+  "SW_Saves_Restore": "復元",
+  "SW_Saves_Restore_Confirm": "現在のセーブをこのバックアップで置き換えますか?SWMMは先に現在のセーブをバックアップします。復元する前にSavage Windを閉じてください。",
+  "SW_Saves_BackedUp": "セーブをバックアップしました",
+  "SW_Saves_Nothing": "前回のバックアップからセーブは変更されていません",
+  "SW_Saves_Restored": "セーブを復元しました"
 }
