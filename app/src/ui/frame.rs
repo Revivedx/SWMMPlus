@@ -897,7 +897,10 @@ impl App {
                             .font(egui::FontId::new(18.0, egui::FontFamily::Name("Bold".into())))
                             .hint_text("SW_ProfileName".localize())
                             .margin(Vec2::new(10.0, 6.0))
-                            .desired_width((ui.available_width() - 100.0).max(120.0)),
+                            // Leave room for the text margins, the spacing and the Rename button.
+                            .desired_width(
+                                (ui.available_width() - 90.0 - 20.0 - ui.spacing().item_spacing.x - 4.0).max(120.0),
+                            ),
                     );
                     let can_rename = !rename.trim().is_empty() && *rename != selected;
                     if ui

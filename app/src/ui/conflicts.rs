@@ -84,7 +84,7 @@ impl App {
         for overlap in loses {
             let other = overlap.winner;
             let color = if overlap.replaced() > 0 { warn } else { palette.muted };
-            self.conflict_row(ui, overlap, Icon::ArrowDown, color, "SW_Conflicts_LosesTo", other, |app, ui| {
+            self.conflict_row(ui, overlap, Icon::ArrowDown, color, "SW_Conflicts_LosesTo", other, Some(&|app: &Self, ui: &mut Ui| {
                 if can_move
                     && overlap.replaced() > 0
                     && ui
@@ -96,10 +96,10 @@ impl App {
                         app.do_update(Message::MoveSelected(index));
                     }
                 }
-            });
+            }));
         }
         for overlap in wins {
-            self.conflict_row(ui, overlap, Icon::ArrowUp, visuals::GREEN, "SW_Conflicts_WinsOver", overlap.loser, |_, _| {});
+            self.conflict_row(ui, overlap, Icon::ArrowUp, visuals::GREEN, "SW_Conflicts_WinsOver", overlap.loser, None);
         }
         ui.add_space(2.0);
         ui.label(RichText::new("SW_Conflicts_Hint".localize()).size(11.0).color(palette.muted));
@@ -114,14 +114,17 @@ impl App {
         color: Color32,
         label: &'static str,
         other: usize,
-        extra: impl FnOnce(&Self, &mut Ui),
+        extra: Option<&dyn Fn(&Self, &mut Ui)>,
     ) {
         let palette = visuals::palette(ui);
         let id = ui.make_persistent_id(("conflict", overlap.winner, overlap.loser));
         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
             .show_header(ui, |ui| {
                 ui.label(icon.rich(10.0).color(color));
-                ui.label(RichText::new(format!("{} {}", label.localize(), self.mod_name(other))).size(13.0));
+                ui.add(
+                    egui::Label::new(RichText::new(format!("{} {}", label.localize(), self.mod_name(other))).size(13.0))
+                        .truncate(),
+                );
                 ui.label(
                     RichText::new(format!(
                         "{} · {} {}",
@@ -132,7 +135,6 @@ impl App {
                     .size(11.0)
                     .color(palette.muted),
                 );
-                extra(self, ui);
             })
             .body(|ui| {
                 for file in overlap.files.iter().take(200) {
@@ -153,5 +155,13 @@ impl App {
                     ui.label(RichText::new(format!("+{}", overlap.files.len() - 200)).size(11.0).color(palette.muted));
                 }
             });
+        // On its own line: the mod info panel is narrow, and a button at the end
+        // of the header would be cut off.
+        if let Some(extra) = extra {
+            ui.horizontal(|ui| {
+                ui.add_space(22.0);
+                extra(self, ui);
+            });
+        }
     }
 }
