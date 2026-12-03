@@ -22,8 +22,10 @@
 - **Install anything.** Drop in a mod file or folder and SWMM takes care of the rest.
 - **Browse GameBanana** and install mods without leaving the app.
 - **Use many mods together.** Mods that change the same things are combined instead of overwriting each other.
-- **Colour LUTs.** Browse the free LUTs of the [Free LUT Mega Vault](https://github.com/Hoggormino/free-lut-mega-vault),
-  preview them on Savage Wind screenshots and turn one on in the game in one click.
+- **Wii U mods too.** Models and their animations, textures, layouts, fonts, sounds, physics and effects made for
+  the Wii U game are converted for Savage Wind when you install the mod.
+- **Colour LUTs.** Browse the free LUTs of the [Free LUT Mega Vault](https://github.com/Hoggormino/free-lut-mega-vault)
+  folder by folder, or add your own, preview them on Savage Wind screenshots and turn one on in the game in one click.
 - **Profiles** for different mod setups, with your own load order.
 - **Your button icons stay.** When a mod brings its own button icons (HD texture packs often do), SWMM asks whether
   to use them or keep Savage Wind's, which match your keyboard or controller.
@@ -65,5 +67,16 @@ Built on [U-King Mod Manager](https://github.com/NiceneNerd/ukmm) by Caleb Smith
 [`swmm` branch of a UKMM fork](https://github.com/ustruct/ukmm/tree/swmm), which adds a few fixes SWMM needs. Icons
 from
 [Font Awesome Free](https://fontawesome.com). Title font *The Wild Breath of Zelda* by Chequered Ink.
+
+SWMM+ is a fork of [SWMM](https://github.com/ustruct/SWMM) by fud. Its Wii U converter (models and animations,
+textures, layouts, fonts, sounds, Havok physics, effects, texts, xlink and actor sizes, with the tables of the
+game's files it uses) comes from SWMM 0.2.6, and so do several fixes from SWMM 0.1.8 to 0.2.6: profiles merged again
+when their mods changed, the mod folder moving with the storage folder, merges that wait for a busy file, the right
+mod picked from a download that bundles patches, the game data folder setting and the code patch notice. Those commits
+carry fud's name.
+
+The colour LUTs come from the [Free LUT Mega Vault](https://github.com/Hoggormino/free-lut-mega-vault) by
+Hoggormino. SWMM+ ships none of them: it downloads the one you pick, on your PC, from that repository. The preview
+pictures are our own screenshots of Savage Wind.
 
 SWMM is a fan project and isn't affiliated with Nintendo.
