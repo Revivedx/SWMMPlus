@@ -193,5 +193,15 @@
   "SW_Settings_Browse": "浏览 GameBanana",
   "SW_Settings_Browse_Desc": "显示浏览标签页，通过 GameBanana API 加载 Savage Wind 模组。关闭后将不会连接 GameBanana。",
   "Browse_RateLimited": "GameBanana 当前正在限制请求，浏览已暂停。请稍后再试",
-  "Browse_ShowNsfw": "点击显示"
+  "Browse_ShowNsfw": "点击显示",
+  "SW_Conflicts": "共享文件",
+  "SW_Conflicts_None": "没有其他已启用的模组修改相同的文件。",
+  "SW_Conflicts_LosesTo": "被覆盖于",
+  "SW_Conflicts_WinsOver": "优先于",
+  "SW_Conflicts_Replaced": "替换",
+  "SW_Conflicts_Merged": "合并",
+  "SW_Conflicts_Hint": "SWMM+ 会合并它能识别的文件。其余文件以列表中靠下的模组为准。",
+  "SW_Conflicts_MoveBelow": "移到下方",
+  "SW_Conflicts_MoveBelow_Desc": "把此模组移到覆盖它的模组正下方,让此模组优先",
+  "SW_Conflicts_Overridden": "列表中靠下的另一个模组替换了此模组的部分文件"
 }

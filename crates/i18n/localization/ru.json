@@ -193,5 +193,15 @@
   "SW_Settings_Browse": "Обзор GameBanana",
   "SW_Settings_Browse_Desc": "Показывает вкладку «Обзор», которая загружает моды Savage Wind через API GameBanana. Отключите, чтобы никогда не обращаться к GameBanana.",
   "Browse_RateLimited": "GameBanana сейчас ограничивает запросы, поэтому «Обзор» приостановлен. Попробуйте позже",
-  "Browse_ShowNsfw": "Нажмите, чтобы показать"
+  "Browse_ShowNsfw": "Нажмите, чтобы показать",
+  "SW_Conflicts": "Общие файлы",
+  "SW_Conflicts_None": "Никакой другой включённый мод не меняет те же файлы.",
+  "SW_Conflicts_LosesTo": "Перезаписан модом",
+  "SW_Conflicts_WinsOver": "Побеждает",
+  "SW_Conflicts_Replaced": "заменено",
+  "SW_Conflicts_Merged": "объединено",
+  "SW_Conflicts_Hint": "SWMM+ объединяет файлы, которые понимает. Для остальных побеждает мод, который ниже в списке.",
+  "SW_Conflicts_MoveBelow": "Поставить ниже",
+  "SW_Conflicts_MoveBelow_Desc": "Поставить этот мод сразу под модом, который его перезаписывает, чтобы победил этот мод",
+  "SW_Conflicts_Overridden": "Другой мод ниже в списке заменяет часть файлов этого мода"
 }

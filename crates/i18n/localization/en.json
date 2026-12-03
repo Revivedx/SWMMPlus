@@ -249,5 +249,15 @@
   "Lut_YourLuts": "Your LUTs",
   "Lut_AddOwn": "Add your own LUT",
   "Lut_AddOwn_Desc": "Pick a .cube file or a PNG LUT strip on this PC to preview it on these screenshots. Accept puts it in Savage Wind’s LUT folder and turns it on.",
-  "Lut_AddOwn_Bad": "That file isn’t a LUT Savage Wind reads: pick a .cube file or a PNG strip."
+  "Lut_AddOwn_Bad": "That file isn’t a LUT Savage Wind reads: pick a .cube file or a PNG strip.",
+  "SW_Conflicts": "Shared files",
+  "SW_Conflicts_None": "No other enabled mod changes the same files.",
+  "SW_Conflicts_LosesTo": "Overridden by",
+  "SW_Conflicts_WinsOver": "Wins over",
+  "SW_Conflicts_Replaced": "replaced",
+  "SW_Conflicts_Merged": "merged",
+  "SW_Conflicts_Hint": "SWMM+ merges the files it understands. For the others, the mod lower in the list wins.",
+  "SW_Conflicts_MoveBelow": "Move below",
+  "SW_Conflicts_MoveBelow_Desc": "Put this mod right below the one that overrides it, so this mod wins",
+  "SW_Conflicts_Overridden": "Another mod lower in the list replaces some of this mod's files"
 }

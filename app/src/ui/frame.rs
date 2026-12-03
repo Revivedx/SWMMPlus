@@ -774,6 +774,8 @@ impl App {
                     }
                     ui.label(RichText::new("Icons_Checkbox_Hint".localize()).size(12.0).color(palette.muted));
                 }
+                // Which mods share its files, and which one wins (SWMM 0.2, by fud).
+                self.render_conflicts(ui, &mod_);
             });
     }
 

@@ -249,5 +249,15 @@
   "Lut_YourLuts": "Tus LUTs",
   "Lut_AddOwn": "Añadir LUT propio",
   "Lut_AddOwn_Desc": "Elige un archivo .cube o una tira PNG de LUT de este PC para verlo en estas capturas. Aceptar lo pone en la carpeta de LUTs de Savage Wind y lo activa.",
-  "Lut_AddOwn_Bad": "Ese archivo no es un LUT que Savage Wind lea: elige un archivo .cube o una tira PNG."
+  "Lut_AddOwn_Bad": "Ese archivo no es un LUT que Savage Wind lea: elige un archivo .cube o una tira PNG.",
+  "SW_Conflicts": "Archivos compartidos",
+  "SW_Conflicts_None": "Ningún otro mod activo cambia los mismos archivos.",
+  "SW_Conflicts_LosesTo": "Sobrescrito por",
+  "SW_Conflicts_WinsOver": "Gana a",
+  "SW_Conflicts_Replaced": "reemplazados",
+  "SW_Conflicts_Merged": "combinado",
+  "SW_Conflicts_Hint": "SWMM+ combina los archivos que entiende. Para los demás, gana el mod que está más abajo en la lista.",
+  "SW_Conflicts_MoveBelow": "Mover debajo",
+  "SW_Conflicts_MoveBelow_Desc": "Coloca este mod justo debajo del que lo sobrescribe, para que este mod gane",
+  "SW_Conflicts_Overridden": "Otro mod más abajo en la lista reemplaza algunos archivos de este mod"
 }

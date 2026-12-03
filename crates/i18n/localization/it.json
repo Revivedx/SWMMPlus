@@ -193,5 +193,15 @@
   "SW_Settings_Browse": "Sfoglia GameBanana",
   "SW_Settings_Browse_Desc": "Mostra la scheda Sfoglia, che carica le mod di Savage Wind dall'API di GameBanana. Disattivala per non contattare mai GameBanana.",
   "Browse_RateLimited": "GameBanana sta limitando le richieste, quindi Sfoglia è in pausa. Riprova più tardi",
-  "Browse_ShowNsfw": "Clicca per mostrare"
+  "Browse_ShowNsfw": "Clicca per mostrare",
+  "SW_Conflicts": "File in comune",
+  "SW_Conflicts_None": "Nessun'altra mod attiva modifica gli stessi file.",
+  "SW_Conflicts_LosesTo": "Sovrascritta da",
+  "SW_Conflicts_WinsOver": "Vince su",
+  "SW_Conflicts_Replaced": "sostituiti",
+  "SW_Conflicts_Merged": "uniti",
+  "SW_Conflicts_Hint": "SWMM+ unisce i file che riconosce. Per gli altri vince la mod più in basso nella lista.",
+  "SW_Conflicts_MoveBelow": "Sposta sotto",
+  "SW_Conflicts_MoveBelow_Desc": "Metti questa mod subito sotto quella che la sovrascrive, così vince questa mod",
+  "SW_Conflicts_Overridden": "Un'altra mod più in basso nella lista sostituisce alcuni file di questa mod"
 }

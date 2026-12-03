@@ -193,5 +193,15 @@
   "SW_Settings_Browse": "GameBananaを閲覧",
   "SW_Settings_Browse_Desc": "GameBanana APIからSavage Windのモッドを読み込む閲覧タブを表示します。オフにするとGameBananaに接続しません。",
   "Browse_RateLimited": "GameBananaが現在リクエストを制限しているため、閲覧を一時停止しています。後でもう一度お試しください",
-  "Browse_ShowNsfw": "クリックして表示"
+  "Browse_ShowNsfw": "クリックして表示",
+  "SW_Conflicts": "共有ファイル",
+  "SW_Conflicts_None": "同じファイルを変更する有効なModはほかにありません。",
+  "SW_Conflicts_LosesTo": "上書きされる相手:",
+  "SW_Conflicts_WinsOver": "優先される相手:",
+  "SW_Conflicts_Replaced": "置き換え",
+  "SW_Conflicts_Merged": "統合",
+  "SW_Conflicts_Hint": "SWMMは理解できるファイルを統合します。それ以外はリストの下にあるModが優先されます。",
+  "SW_Conflicts_MoveBelow": "下に移動",
+  "SW_Conflicts_MoveBelow_Desc": "このModを上書きしているModのすぐ下に移動して、このModを優先させます",
+  "SW_Conflicts_Overridden": "リストの下にある別のModがこのModのファイルの一部を置き換えています"
 }

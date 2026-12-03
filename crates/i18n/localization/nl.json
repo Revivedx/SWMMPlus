@@ -193,5 +193,15 @@
   "SW_Settings_Browse": "GameBanana doorzoeken",
   "SW_Settings_Browse_Desc": "Toont het tabblad Doorzoeken, dat Savage Wind-mods laadt via de GameBanana-API. Zet dit uit om nooit contact met GameBanana te maken.",
   "Browse_RateLimited": "GameBanana beperkt nu verzoeken, dus Doorzoeken is gepauzeerd. Probeer het later opnieuw",
-  "Browse_ShowNsfw": "Klik om te tonen"
+  "Browse_ShowNsfw": "Klik om te tonen",
+  "SW_Conflicts": "Gedeelde bestanden",
+  "SW_Conflicts_None": "Geen andere ingeschakelde mod wijzigt dezelfde bestanden.",
+  "SW_Conflicts_LosesTo": "Overschreven door",
+  "SW_Conflicts_WinsOver": "Wint van",
+  "SW_Conflicts_Replaced": "vervangen",
+  "SW_Conflicts_Merged": "samengevoegd",
+  "SW_Conflicts_Hint": "SWMM+ voegt bestanden samen die het begrijpt. Voor de rest wint de mod die lager in de lijst staat.",
+  "SW_Conflicts_MoveBelow": "Eronder zetten",
+  "SW_Conflicts_MoveBelow_Desc": "Zet deze mod direct onder de mod die hem overschrijft, zodat deze mod wint",
+  "SW_Conflicts_Overridden": "Een andere mod lager in de lijst vervangt een deel van de bestanden van deze mod"
 }

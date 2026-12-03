@@ -193,5 +193,15 @@
   "SW_Settings_Browse": "GameBanana durchsuchen",
   "SW_Settings_Browse_Desc": "Zeigt den Durchsuchen-Tab, der Savage Wind Mods über die GameBanana-API lädt. Ausschalten, um GameBanana nie zu kontaktieren.",
   "Browse_RateLimited": "GameBanana begrenzt gerade Anfragen, daher ist Durchsuchen pausiert. Versuche es später erneut",
-  "Browse_ShowNsfw": "Zum Anzeigen klicken"
+  "Browse_ShowNsfw": "Zum Anzeigen klicken",
+  "SW_Conflicts": "Gemeinsame Dateien",
+  "SW_Conflicts_None": "Keine andere aktive Mod ändert dieselben Dateien.",
+  "SW_Conflicts_LosesTo": "Überschrieben von",
+  "SW_Conflicts_WinsOver": "Gewinnt gegen",
+  "SW_Conflicts_Replaced": "ersetzt",
+  "SW_Conflicts_Merged": "zusammengeführt",
+  "SW_Conflicts_Hint": "SWMM+ führt Dateien zusammen, die es versteht. Bei den anderen gewinnt die Mod weiter unten in der Liste.",
+  "SW_Conflicts_MoveBelow": "Darunter setzen",
+  "SW_Conflicts_MoveBelow_Desc": "Diese Mod direkt unter die Mod setzen, die sie überschreibt, damit diese Mod gewinnt",
+  "SW_Conflicts_Overridden": "Eine Mod weiter unten in der Liste ersetzt einige Dateien dieser Mod"
 }

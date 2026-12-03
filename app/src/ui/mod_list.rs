@@ -86,6 +86,7 @@ impl App {
             ui.label(egui::RichText::new("SW_LoadOrderHint".localize()).size(11.5).color(palette.muted));
             ui.add_space(4.0);
         }
+        let overridden = self.overridden_mods();
         let can_drag = filter.is_empty();
         let pointer = ui.ctx().pointer_interact_pos();
         let mut row_rects: Vec<(usize, Rect)> = Vec::with_capacity(rows.len());
@@ -142,10 +143,27 @@ impl App {
                         })
                         .unwrap_or(0.0);
                     let text_left = toggle_rect.right() + 14.0;
+                    // A mod another one lower in the list overrides gets a mark (SWMM 0.2, by fud).
+                    let warn_width = if overridden.contains(&mod_.hash()) { 22.0 } else { 0.0 };
                     let text_rect = Rect::from_min_max(
                         pos2(text_left, rect.top()),
-                        pos2((rect.right() - 12.0 - category_width).max(text_left + 40.0), rect.bottom()),
+                        pos2((rect.right() - 12.0 - category_width - warn_width).max(text_left + 40.0), rect.bottom()),
                     );
+                    if warn_width > 0.0 {
+                        let spot = Rect::from_center_size(
+                            pos2(rect.right() - 12.0 - category_width - 11.0, rect.center().y),
+                            vec2(18.0, 18.0),
+                        );
+                        painter.text(
+                            spot.center(),
+                            Align2::CENTER_CENTER,
+                            Icon::Layers.glyph().to_string(),
+                            FontId::new(11.0, swmm_widgets::icons::icon_family()),
+                            ui.visuals().warn_fg_color,
+                        );
+                        ui.interact(spot, id.with("overridden"), Sense::hover())
+                            .on_hover_text("SW_Conflicts_Overridden".localize());
+                    }
                     let text_painter = ui.painter().with_clip_rect(text_rect);
                     text_painter.text(
                         pos2(text_rect.left(), rect.center().y - 9.0),

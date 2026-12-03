@@ -193,5 +193,15 @@
   "SW_Settings_Browse": "GameBanana 둘러보기",
   "SW_Settings_Browse_Desc": "GameBanana API에서 Savage Wind 모드를 불러오는 둘러보기 탭을 표시합니다. 끄면 GameBanana에 연결하지 않습니다.",
   "Browse_RateLimited": "GameBanana가 지금 요청을 제한하고 있어 둘러보기가 일시 중지되었습니다. 나중에 다시 시도하세요",
-  "Browse_ShowNsfw": "클릭하여 표시"
+  "Browse_ShowNsfw": "클릭하여 표시",
+  "SW_Conflicts": "공유 파일",
+  "SW_Conflicts_None": "같은 파일을 바꾸는 다른 활성 모드가 없습니다.",
+  "SW_Conflicts_LosesTo": "덮어쓰는 모드:",
+  "SW_Conflicts_WinsOver": "이기는 대상:",
+  "SW_Conflicts_Replaced": "교체됨",
+  "SW_Conflicts_Merged": "병합됨",
+  "SW_Conflicts_Hint": "SWMM은 이해할 수 있는 파일을 병합합니다. 나머지는 목록에서 더 아래에 있는 모드가 우선합니다.",
+  "SW_Conflicts_MoveBelow": "아래로 이동",
+  "SW_Conflicts_MoveBelow_Desc": "이 모드를 덮어쓰는 모드 바로 아래로 옮겨 이 모드가 우선하게 합니다",
+  "SW_Conflicts_Overridden": "목록 아래의 다른 모드가 이 모드의 일부 파일을 교체합니다"
 }
