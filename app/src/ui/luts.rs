@@ -3,7 +3,7 @@
 //! The LUT page: browse the Free LUT Mega Vault, preview a LUT on Savage Wind screenshots, and set it in the game.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::Arc,
     time::{Duration, SystemTime},
@@ -108,12 +108,26 @@ enum LutEvent {
     Graded(GradeKey, ColorImage),
 }
 
+/// A row of the list: a folder of the vault (or the player's own LUTs), or a LUT in an open folder.
+#[derive(Clone)]
+enum Row {
+    Folder { folder: String, label: String, count: usize, open: bool },
+    Lut(usize),
+}
+
+/// The folder of the player's own LUTs: Savage Wind's LUT folder and the files they add.
+const OWN_FOLDER: &str = "";
+const LOCAL: &str = "local:";
+
 pub struct LutState {
+    /// The player's own LUTs first, then the vault's.
     luts: Arc<Vec<VaultLut>>,
-    shown: Vec<usize>,
+    vault: Vec<VaultLut>,
+    own: Vec<VaultLut>,
+    rows: Vec<Row>,
+    matches: usize,
+    open: HashSet<String>,
     query: String,
-    category: Option<String>,
-    categories: Vec<String>,
     loading: bool,
     loaded_once: bool,
     error: Option<String>,
@@ -136,10 +150,12 @@ impl Default for LutState {
         let (tx, rx) = flume::unbounded();
         Self {
             luts: Arc::new(Vec::new()),
-            shown: Vec::new(),
+            vault: Vec::new(),
+            own: Vec::new(),
+            rows: Vec::new(),
+            matches: 0,
+            open: [OWN_FOLDER.to_string()].into_iter().collect(),
             query: String::new(),
-            category: None,
-            categories: Vec::new(),
             loading: false,
             loaded_once: false,
             error: None,
@@ -190,11 +206,71 @@ fn load_index(cache: PathBuf) -> Result<Vec<VaultLut>> {
     }
 }
 
+/// A ReShade-style PNG strip as Savage Wind reads one (runtime/color_grade.c read_strip): N slices of N x N side by
+/// side, the slice blue, x in a slice red, y green.
+fn read_strip(path: &std::path::Path) -> Result<Cube> {
+    let image = image::open(path).context("Couldn't read the picture")?.to_rgba8();
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    anyhow::ensure!((2..=64).contains(&h) && w == h * h, "{w} x {h} is not a LUT strip (N*N x N, e.g. 1024 x 32)");
+    let n = h;
+    let mut rgb = vec![0f32; n * n * n * 3];
+    for b in 0..n {
+        for g in 0..n {
+            for r in 0..n {
+                let px = image.get_pixel((b * n + r) as u32, g as u32);
+                let o = ((b * n + g) * n + r) * 3;
+                for k in 0..3 {
+                    rgb[o + k] = px[k] as f32 / 255.0;
+                }
+            }
+        }
+    }
+    Ok(Cube { size: n, rgb, domain_min: [0.0; 3], domain_max: [1.0; 3] })
+}
+
+/// A LUT on this PC (the player's own), as a list entry.
+fn own_lut(path: &std::path::Path) -> Option<VaultLut> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    if ext != "cube" && ext != "png" {
+        return None;
+    }
+    Some(VaultLut {
+        name: path.file_stem()?.to_string_lossy().into_owned(),
+        file_name: path.file_name()?.to_string_lossy().into_owned(),
+        path: format!("{LOCAL}{}", path.display()),
+        category: "Lut_YourLuts".localize().into_owned(),
+        folder: OWN_FOLDER.to_string(),
+        style: ext.to_uppercase(),
+        size: 0,
+        size_kb: std::fs::metadata(path).map(|m| m.len().div_ceil(1024)).unwrap_or(0),
+    })
+}
+
+/// The LUTs in Savage Wind's LUT folder.
+fn own_luts(data_root: Option<&std::path::Path>) -> Vec<VaultLut> {
+    let Some(folder) = data_root.map(luts::lut_folder) else { return Vec::new() };
+    let mut found: Vec<VaultLut> = std::fs::read_dir(folder)
+        .map(|entries| entries.filter_map(|e| e.ok()).filter_map(|e| own_lut(&e.path())).collect())
+        .unwrap_or_default();
+    found.sort_by_key(|l| l.name.to_lowercase());
+    found
+}
+
 fn download(lut: &VaultLut) -> Result<(PathBuf, Cube)> {
-    let (status, data) = super::net::response_with_status(&lut.url()).context("Couldn't reach GitHub")?;
-    anyhow::ensure!((200..300).contains(&status), "GitHub answered with HTTP {status}");
-    let text = String::from_utf8_lossy(&data);
-    let cube = luts::read_lut(&text).context("SWMM+ can't read this LUT")?;
+    let cube = if let Some(path) = lut.path.strip_prefix(LOCAL) {
+        let path = std::path::Path::new(path);
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+            read_strip(path)?
+        } else {
+            let text = std::fs::read_to_string(path).context("Couldn't read the LUT")?;
+            luts::read_lut(&text).context("SWMM+ can't read this LUT")?
+        }
+    } else {
+        let (status, data) = super::net::response_with_status(&lut.url()).context("Couldn't reach GitHub")?;
+        anyhow::ensure!((200..300).contains(&status), "GitHub answered with HTTP {status}");
+        let text = String::from_utf8_lossy(&data);
+        luts::read_lut(&text).context("SWMM+ can't read this LUT")?
+    };
     let folder = swmm_core::util::temp_root().join("lut-preview");
     std::fs::create_dir_all(&folder)?;
     let file = folder.join(lut.install_name());
@@ -207,19 +283,52 @@ fn format_kb(kb: u64) -> String {
 }
 
 impl LutState {
+    /// The list again: the player's LUTs, then the vault's, each folder with the LUTs that match the search (all
+    /// of them open while searching).
     fn refilter(&mut self) {
+        let mut all = self.own.clone();
+        all.extend(self.vault.iter().cloned());
+        self.luts = Arc::new(all);
         let words: Vec<String> = self.query.to_lowercase().split_whitespace().map(str::to_string).collect();
-        self.shown = self
-            .luts
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| self.category.as_ref().is_none_or(|c| &l.category == c))
-            .filter(|(_, l)| {
+        let mut rows = Vec::new();
+        let mut matches = 0;
+        let mut i = 0;
+        while i < self.luts.len() {
+            let folder = self.luts[i].folder.clone();
+            let label = if folder == OWN_FOLDER { "Lut_YourLuts".localize().into_owned() } else { self.luts[i].category.clone() };
+            let mut inside = Vec::new();
+            while i < self.luts.len() && self.luts[i].folder == folder {
+                let l = &self.luts[i];
                 let hay = format!("{} {} {}", l.name, l.style, l.category).to_lowercase();
-                words.iter().all(|w| hay.contains(w))
-            })
-            .map(|(i, _)| i)
-            .collect();
+                if words.iter().all(|w| hay.contains(w)) {
+                    inside.push(i);
+                }
+                i += 1;
+            }
+            if inside.is_empty() && !(folder == OWN_FOLDER && words.is_empty()) {
+                continue;
+            }
+            matches += inside.len();
+            let open = !words.is_empty() || self.open.contains(&folder);
+            rows.push(Row::Folder { folder, label, count: inside.len(), open });
+            if open {
+                rows.extend(inside.into_iter().map(Row::Lut));
+            }
+        }
+        self.rows = rows;
+        self.matches = matches;
+    }
+
+    fn start_preview(&mut self, lut: VaultLut, ctx: &egui::Context) {
+        self.error = None;
+        self.downloading = Some(lut.path.clone());
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = download(&lut);
+            tx.send(LutEvent::Downloaded(lut, result)).ok();
+            ctx.request_repaint();
+        });
     }
 
     fn reload(&mut self, storage: PathBuf) {
@@ -245,11 +354,10 @@ impl LutState {
             match event {
                 LutEvent::Index(Ok(luts)) => {
                     self.loading = false;
-                    let mut categories: Vec<String> = luts.iter().map(|l| l.category.clone()).collect();
-                    categories.dedup();
-                    self.categories = categories;
-                    self.luts = Arc::new(luts);
+                    let selected = self.selected.and_then(|i| self.luts.get(i)).map(|l| l.path.clone());
+                    self.vault = luts;
                     self.refilter();
+                    self.selected = selected.and_then(|p| self.luts.iter().position(|l| l.path == p));
                 }
                 LutEvent::Index(Err(e)) => {
                     self.loading = false;
@@ -357,6 +465,8 @@ impl App {
         if !state.loaded_once {
             state.loaded_once = true;
             state.current = data_root.as_deref().and_then(luts::current);
+            state.own = own_luts(data_root.as_deref());
+            state.refilter();
             state.reload(storage.clone());
         }
         let palette = visuals::palette(ui);
@@ -364,7 +474,7 @@ impl App {
         // Search and category.
         let mut changed = false;
         ui.horizontal(|ui| {
-            let filter_width = 220.0;
+            let filter_width = 190.0;
             let search_width = (ui.available_width() - filter_width - ui.spacing().item_spacing.x).max(160.0);
             egui::Frame::none()
                 .fill(palette.raised)
@@ -384,34 +494,26 @@ impl App {
                         changed |= search.changed();
                     });
                 });
-            let all = "Lut_AllCategories".localize().into_owned();
-            let current = state.category.clone().unwrap_or_else(|| all.clone());
-            let label = swmm_widgets::icons::icon_text_job(ui, Icon::Filter, &current, None);
-            let button = ui.add(egui::Button::new(label).truncate().min_size(Vec2::new(filter_width, 32.0)));
-            let popup = ui.make_persistent_id("lutCategories");
+            let label = swmm_widgets::icons::icon_text_job(ui, Icon::FileImport, &"Lut_AddOwn".localize(), None);
+            let button = ui
+                .add(egui::Button::new(label).truncate().min_size(Vec2::new(filter_width, 32.0)))
+                .on_hover_text("Lut_AddOwn_Desc".localize());
             if button.clicked() {
-                ui.memory_mut(|m| m.toggle_popup(popup));
-            }
-            egui::popup::popup_below_widget(ui, popup, &button, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-                ui.set_min_width(filter_width + 60.0);
-                let options: Vec<Option<String>> =
-                    std::iter::once(None).chain(state.categories.iter().cloned().map(Some)).collect();
-                for option in options {
-                    let picked = option == state.category;
-                    let job = swmm_widgets::icons::icon_text_job(
-                        ui,
-                        if picked { Icon::Check } else { Icon::Blank },
-                        option.as_deref().unwrap_or(&all),
-                        Some(if picked { palette.text } else { palette.muted }),
-                    );
-                    if ui.add(egui::Button::new(job).frame(false).min_size(Vec2::new(filter_width + 60.0, 28.0))).clicked()
-                        && !picked
-                    {
-                        state.category = option;
-                        changed = true;
+                if let Some(path) = rfd::FileDialog::new().add_filter("LUT", &["cube", "png"]).pick_file() {
+                    match own_lut(&path) {
+                        Some(lut) => {
+                            state.own.retain(|l| l.path != lut.path);
+                            state.own.insert(0, lut.clone());
+                            state.open.insert(OWN_FOLDER.to_string());
+                            state.query.clear();
+                            state.refilter();
+                            state.selected = state.luts.iter().position(|l| l.path == lut.path);
+                            state.start_preview(lut, ui.ctx());
+                        }
+                        None => state.error = Some("Lut_AddOwn_Bad".localize().into_owned()),
                     }
                 }
-            });
+            }
         });
         if changed {
             state.refilter();
@@ -432,7 +534,7 @@ impl App {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             ui.label(
-                                RichText::new(format!("{} {}", state.shown.len(), "Lut_Count".localize()))
+                                RichText::new(format!("{} {}", state.matches, "Lut_Count".localize()))
                                     .size(12.0)
                                     .color(palette.muted),
                             );
@@ -445,65 +547,132 @@ impl App {
                         ui.centered_and_justified(|ui| chrome::progress_ring(ui, 28.0, palette.accent_text));
                         return;
                     }
-                    if state.shown.is_empty() {
+                    if state.rows.is_empty() {
                         ui.centered_and_justified(|ui| {
                             ui.label(RichText::new("Lut_Empty".localize()).color(palette.muted));
                         });
                         return;
                     }
-                    let shown = state.shown.clone();
+                    let rows = state.rows.clone();
                     let luts_list = state.luts.clone();
+                    let in_game = state.current.as_ref().map(|(id, _)| id.clone());
+                    let mut toggle: Option<String> = None;
                     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                     ui.spacing_mut().scroll.bar_width = 8.0;
                     ScrollArea::vertical()
                         .id_source("lutScroll")
                         .auto_shrink([false, false])
-                        .show_rows(ui, ROW_HEIGHT, shown.len(), |ui, rows| {
+                        .show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
                             ui.spacing_mut().item_spacing.y = 0.0;
-                            for row in rows {
-                                let index = shown[row];
-                                let lut = &luts_list[index];
-                                let selected = state.selected == Some(index);
-                                let previewing = state.preview.as_ref().is_some_and(|p| p.lut.path == lut.path);
+                            for row in &rows[range] {
                                 let (rect, response) =
                                     ui.allocate_exact_size(Vec2::new(ui.available_width() - 10.0, ROW_HEIGHT), Sense::click());
-                                if selected || response.hovered() {
-                                    ui.painter().rect_filled(
-                                        rect.shrink2(Vec2::new(0.0, 2.0)),
-                                        6.0,
-                                        palette.hover.gamma_multiply(if selected { 1.0 } else { 0.5 }),
-                                    );
-                                }
-                                let left = rect.left() + 10.0;
-                                let name_color = if selected { palette.text } else { chrome::mix(palette.muted, palette.text, 0.7) };
-                                let name =
-                                    ui.painter().layout_no_wrap(lut.name.clone(), egui::FontId::proportional(13.5), name_color);
-                                ui.painter().with_clip_rect(rect.shrink(2.0)).galley(
-                                    egui::pos2(left, rect.top() + 6.0),
-                                    name,
-                                    name_color,
-                                );
-                                ui.painter().with_clip_rect(rect.shrink(2.0)).text(
-                                    egui::pos2(left, rect.top() + 25.0),
-                                    egui::Align2::LEFT_TOP,
-                                    format!("{} · {} · {}pt", lut.category, lut.style, lut.size),
-                                    egui::FontId::proportional(11.5),
-                                    palette.muted,
-                                );
-                                if previewing {
-                                    ui.painter().text(
-                                        egui::pos2(rect.right() - 12.0, rect.center().y),
-                                        egui::Align2::RIGHT_CENTER,
-                                        Icon::Eye.glyph().to_string(),
-                                        egui::FontId::new(12.0, swmm_widgets::icons::icon_family()),
-                                        palette.accent_text,
-                                    );
-                                }
-                                if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                    state.selected = Some(index);
+                                let painter = ui.painter().with_clip_rect(rect.shrink(2.0));
+                                match row {
+                                    Row::Folder { folder, label, count, open } => {
+                                        if response.hovered() {
+                                            ui.painter().rect_filled(rect.shrink2(Vec2::new(0.0, 2.0)), 6.0, palette.hover.gamma_multiply(0.5));
+                                        }
+                                        let icons = egui::FontId::new(12.0, swmm_widgets::icons::icon_family());
+                                        let chevron = if *open { Icon::ChevronDown } else { Icon::ChevronRight };
+                                        painter.text(
+                                            egui::pos2(rect.left() + 10.0, rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            chevron.glyph().to_string(),
+                                            egui::FontId::new(10.0, swmm_widgets::icons::icon_family()),
+                                            palette.muted,
+                                        );
+                                        let folder_icon = if *open { Icon::FolderOpen } else { Icon::Folder };
+                                        painter.text(
+                                            egui::pos2(rect.left() + 26.0, rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            folder_icon.glyph().to_string(),
+                                            icons,
+                                            palette.accent_text,
+                                        );
+                                        painter.text(
+                                            egui::pos2(rect.left() + 46.0, rect.center().y),
+                                            egui::Align2::LEFT_CENTER,
+                                            label,
+                                            egui::FontId::proportional(13.5),
+                                            palette.text,
+                                        );
+                                        painter.text(
+                                            egui::pos2(rect.right() - 10.0, rect.center().y),
+                                            egui::Align2::RIGHT_CENTER,
+                                            count.to_string(),
+                                            egui::FontId::proportional(11.5),
+                                            palette.muted,
+                                        );
+                                        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                            toggle = Some(folder.clone());
+                                        }
+                                    }
+                                    Row::Lut(index) => {
+                                        let index = *index;
+                                        let lut = &luts_list[index];
+                                        let selected = state.selected == Some(index);
+                                        let previewing = state.preview.as_ref().is_some_and(|p| p.lut.path == lut.path);
+                                        let active = in_game.as_deref() == Some(lut.install_name().as_str())
+                                            || (lut.folder == OWN_FOLDER && in_game.as_deref() == Some(lut.file_name.as_str()));
+                                        if selected || response.hovered() {
+                                            ui.painter().rect_filled(
+                                                rect.shrink2(Vec2::new(0.0, 2.0)),
+                                                6.0,
+                                                palette.hover.gamma_multiply(if selected { 1.0 } else { 0.5 }),
+                                            );
+                                        }
+                                        let left = rect.left() + 28.0;
+                                        let name_color =
+                                            if selected { palette.text } else { chrome::mix(palette.muted, palette.text, 0.7) };
+                                        painter.text(
+                                            egui::pos2(left, rect.top() + 6.0),
+                                            egui::Align2::LEFT_TOP,
+                                            &lut.name,
+                                            egui::FontId::proportional(13.5),
+                                            name_color,
+                                        );
+                                        let meta = if lut.folder == OWN_FOLDER {
+                                            format!("{} · {}", lut.style, format_kb(lut.size_kb))
+                                        } else {
+                                            format!("{} · {}pt", lut.style, lut.size)
+                                        };
+                                        painter.text(
+                                            egui::pos2(left, rect.top() + 25.0),
+                                            egui::Align2::LEFT_TOP,
+                                            meta,
+                                            egui::FontId::proportional(11.5),
+                                            palette.muted,
+                                        );
+                                        let mark = if previewing {
+                                            Some((Icon::Eye, palette.accent_text))
+                                        } else if active {
+                                            Some((Icon::Check, visuals::GREEN))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some((icon, color)) = mark {
+                                            ui.painter().text(
+                                                egui::pos2(rect.right() - 12.0, rect.center().y),
+                                                egui::Align2::RIGHT_CENTER,
+                                                icon.glyph().to_string(),
+                                                egui::FontId::new(12.0, swmm_widgets::icons::icon_family()),
+                                                color,
+                                            );
+                                        }
+                                        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                            state.selected = Some(index);
+                                        }
+                                    }
                                 }
                             }
                         });
+                    if let Some(folder) = toggle {
+                        if !state.open.remove(&folder) {
+                            state.open.insert(folder);
+                        }
+                        state.refilter();
+                    }
                 });
             });
 
@@ -611,6 +780,10 @@ impl App {
                                 Ok(root) => {
                                     state.drop_preview();
                                     state.current = luts::current(&root);
+                                    let selected = state.selected.and_then(|i| state.luts.get(i)).map(|l| l.path.clone());
+                                    state.own = own_luts(Some(&root));
+                                    state.refilter();
+                                    state.selected = selected.and_then(|p| state.luts.iter().position(|l| l.path == p));
                                     state.error = None;
                                     sender
                                         .send(Message::Toast("Lut_Applied".localize().replace("{name}", &preview_lut.name)))
@@ -629,15 +802,7 @@ impl App {
                         let text = format!("{}  ({})", "Lut_Preview".localize(), format_kb(lut.size_kb));
                         let job = swmm_widgets::icons::icon_text_job(ui, Icon::Eye, &text, None);
                         if ui.add_enabled(!busy, egui::Button::new(job).min_size(Vec2::new(130.0, 32.0))).clicked() {
-                            state.error = None;
-                            state.downloading = Some(lut.path.clone());
-                            let tx = state.tx.clone();
-                            let ctx = ui.ctx().clone();
-                            std::thread::spawn(move || {
-                                let result = download(&lut);
-                                tx.send(LutEvent::Downloaded(lut, result)).ok();
-                                ctx.request_repaint();
-                            });
+                            state.start_preview(lut, ui.ctx());
                         }
                     }
                     if previewing.is_none() && state.current.is_some() {

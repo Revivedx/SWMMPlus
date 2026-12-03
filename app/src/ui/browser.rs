@@ -26,7 +26,12 @@ use swmm_core::source::SourceInfo;
 use super::{chrome, App, Message};
 
 const GAME_ID: u64 = 6386;
-const PER_PAGE: u32 = 20;
+/// GameBanana's page: its search and its game feed give at most 15 mods a page, whatever is asked.
+const PER_PAGE: u32 = 15;
+/// The most GameBanana pages one page of the browser shows (a big window), and how long a new window size must
+/// hold before the page is loaded again for it.
+const MAX_CHUNKS: u32 = 6;
+const RESIZE_SETTLE: Duration = Duration::from_millis(500);
 const API: &str = "https://gamebanana.com/apiv11";
 const MIN_CARD_WIDTH: f32 = 200.0;
 const CARD_GAP: f32 = 14.0;
@@ -122,6 +127,10 @@ pub struct BrowserState {
     loading: bool,
     error: Option<String>,
     request: u64,
+    /// GameBanana pages shown on one page here: as many as the window has room for.
+    chunks: u32,
+    /// A window size that wants another number of them, and since when.
+    wanted_chunks: Option<(u32, Instant)>,
     details: Option<BrowseDetails>,
     details_loading: bool,
     last_details: Option<BrowseDetails>,
@@ -160,6 +169,8 @@ impl Default for BrowserState {
             blurred: HashMap::new(),
             revealed: HashSet::new(),
             loaded_once: false,
+            chunks: 2,
+            wanted_chunks: None,
             tx,
             rx,
         }
@@ -694,10 +705,32 @@ impl BrowserState {
         let request = self.request;
         self.loading = true;
         self.error = None;
-        let (query, sort, page) = (self.query.clone(), self.sort, self.page);
+        let (query, sort, page, chunks) = (self.query.clone(), self.sort, self.page, self.chunks);
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = fetch_page(&query, sort, page);
+            // This page is GameBanana's pages (page - 1) * chunks + 1 ..= page * chunks.
+            let first = (page - 1) * chunks + 1;
+            let mut result: Result<(Vec<BrowseMod>, bool)> = Ok((Vec::new(), false));
+            for api_page in first..first + chunks {
+                match fetch_page(&query, sort, api_page) {
+                    Ok((mods, more)) => {
+                        if let Ok((all, has_more)) = &mut result {
+                            all.extend(mods);
+                            *has_more = more;
+                        }
+                        if !more {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        // (what came before the error still shows)
+                        if matches!(&result, Ok((all, _)) if all.is_empty()) {
+                            result = Err(e);
+                        }
+                        break;
+                    }
+                }
+            }
             tx.send(BrowseEvent::Page(request, result)).unwrap_or(());
         });
     }
@@ -965,6 +998,37 @@ impl App {
                         ui.label(RichText::new("Browse_Empty".localize()).color(palette.muted));
                     });
                     return;
+                }
+                // As many GameBanana pages as the window has room for (each holds 15 mods).
+                {
+                    let available = ui.available_width() - 6.0;
+                    let columns = (((available + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP)).floor() as usize).max(1);
+                    let card_width = ((available - CARD_GAP * (columns - 1) as f32) / columns as f32).floor();
+                    let card_height = (card_width * 9.0 / 16.0).round() + CARD_TEXT_HEIGHT + CARD_GAP;
+                    let rows = (ui.available_height() / card_height).ceil().max(1.0) as u32;
+                    let wanted = (columns as u32 * rows).div_ceil(PER_PAGE).clamp(1, MAX_CHUNKS);
+                    if wanted == state.chunks {
+                        state.wanted_chunks = None;
+                    } else {
+                        match state.wanted_chunks {
+                            Some((w, since)) if w == wanted => {
+                                if since.elapsed() >= RESIZE_SETTLE && !state.loading {
+                                    // The same mods stay at the top: the page that holds the first one shown.
+                                    let first = (state.page - 1) * state.chunks;
+                                    state.chunks = wanted;
+                                    state.page = first / wanted + 1;
+                                    state.wanted_chunks = None;
+                                    state.reload();
+                                } else {
+                                    ui.ctx().request_repaint_after(RESIZE_SETTLE);
+                                }
+                            }
+                            _ => {
+                                state.wanted_chunks = Some((wanted, Instant::now()));
+                                ui.ctx().request_repaint_after(RESIZE_SETTLE);
+                            }
+                        }
+                    }
                 }
                 let results = state.results.clone();
                 let selected = state.details.as_ref().map(|d| d.id);

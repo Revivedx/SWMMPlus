@@ -60,6 +60,8 @@ pub struct VaultLut {
     pub path: String,
     /// The vault's folder, without its number ("Analog Film Print Stocks").
     pub category: String,
+    /// The folder as the vault names it ("05_Analog_Film_Print_Stocks"), for the vault's order.
+    pub folder: String,
     pub style: String,
     /// Points per side (17, 33, 64...).
     pub size: u32,
@@ -127,6 +129,7 @@ pub fn parse_index(data: &[u8]) -> Result<Vec<VaultLut>> {
             Some(VaultLut {
                 name: display_name(&e.filename),
                 category: category_name(&e.category),
+                folder: e.category.clone(),
                 style: e.style.replace('-', " "),
                 file_name: e.filename,
                 path: e.path,
@@ -135,7 +138,7 @@ pub fn parse_index(data: &[u8]) -> Result<Vec<VaultLut>> {
             })
         })
         .collect();
-    luts.sort_by(|a, b| a.category.cmp(&b.category).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    luts.sort_by(|a, b| a.folder.cmp(&b.folder).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     luts.dedup_by(|a, b| a.path == b.path);
     Ok(luts)
 }
@@ -464,7 +467,11 @@ pub fn install(data_root: &Path, downloaded: &Path, install_name: &str, strength
     let folder = lut_folder(data_root);
     std::fs::create_dir_all(&folder).with_context(|| format!("Couldn't make {}", folder.display()))?;
     let dest = folder.join(install_name);
-    std::fs::copy(downloaded, &dest).with_context(|| format!("Couldn't copy the LUT to {}", dest.display()))?;
+    // (a LUT already in the folder is only turned on: copying a file onto itself would empty it)
+    let same = std::fs::canonicalize(downloaded).ok().zip(std::fs::canonicalize(&dest).ok()).is_some_and(|(a, b)| a == b);
+    if !same {
+        std::fs::copy(downloaded, &dest).with_context(|| format!("Couldn't copy the LUT to {}", dest.display()))?;
+    }
     std::fs::write(&ini_file, set_keys(&ini, install_name, strength.min(100)))
         .with_context(|| format!("Couldn't write {}", ini_file.display()))?;
     log::info!("Savage Wind's colour LUT is now {install_name} at {strength}%");

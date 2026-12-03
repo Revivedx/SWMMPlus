@@ -576,6 +576,8 @@ pub fn main() -> Result<(), eframe::Error> {
                 inner_size: Some(egui::Vec2::new(1180.0, 740.0)),
                 ..Default::default()
             },
+            // (in the middle of the screen, not where the system puts a new window)
+            centered: true,
             ..Default::default()
         },
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
