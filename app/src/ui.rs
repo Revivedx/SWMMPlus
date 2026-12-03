@@ -5,6 +5,7 @@ mod frame;
 mod intro;
 mod browser;
 mod luts;
+mod compat;
 mod conflicts;
 mod crash;
 pub(crate) mod jobs;
@@ -130,6 +131,10 @@ pub enum Message {
     BackupSaves,
     RestoreSaves(PathBuf),
     SavesChanged(Option<String>),
+    SelectCompatFile,
+    TestCompat { path: PathBuf, id: u64, name: String, file: String, downloaded: bool },
+    CompatTested(Box<swmm_core::compat::Entry>),
+    ShowCompat(String),
     Confirm(Box<Message>, String),
     DeleteProfile(String),
     Deploy,
@@ -235,6 +240,7 @@ pub struct App {
     browser: RefCell<browser::BrowserState>,
     luts: RefCell<luts::LutState>,
     conflicts: RefCell<conflicts::ConflictCache>,
+    compat: RefCell<compat::CompatState>,
     game_status: frame::GameStatus,
     focused: FocusedPane,
     error: Option<anyhow_ext::Error>,
@@ -337,6 +343,7 @@ impl App {
             browser: RefCell::new(browser::BrowserState::default()),
             luts: RefCell::new(luts::LutState::default()),
             conflicts: Default::default(),
+            compat: Default::default(),
             game_status: frame::GameStatus::check(&core),
             focused: FocusedPane::None,
             error: None,

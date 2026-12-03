@@ -726,3 +726,40 @@ pub fn dialog_buttons(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         add,
     );
 }
+
+/// The height of a search box, a combo box and the buttons beside them.
+pub const CONTROL_HEIGHT: f32 = 32.0;
+
+/// A search field with its icon (SWMM 0.2, by fud).
+pub fn search_box(ui: &mut Ui, width: f32, text: &mut String, hint: &str) -> egui::Response {
+    let palette = visuals::palette(ui);
+    let inner = vec2((width - 20.0).max(60.0), CONTROL_HEIGHT);
+    egui::Frame::none()
+        .fill(palette.raised)
+        .stroke(Stroke::new(1.0_f32, palette.border))
+        .rounding(8.0)
+        .inner_margin(Margin::symmetric(10.0, 0.0))
+        .show(ui, |ui| {
+            ui.allocate_ui_with_layout(inner, Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_size(inner);
+                ui.label(Icon::Search.rich(12.0).color(palette.muted));
+                ui.add(
+                    egui::TextEdit::singleline(text)
+                        .frame(false)
+                        .hint_text(hint)
+                        .desired_width(f32::INFINITY),
+                )
+            })
+            .inner
+        })
+        .inner
+}
+
+/// Draws `add` with controls as tall as CONTROL_HEIGHT.
+pub fn control_sized<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let old = ui.spacing().interact_size.y;
+    ui.spacing_mut().interact_size.y = CONTROL_HEIGHT;
+    let result = add(ui);
+    ui.spacing_mut().interact_size.y = old;
+    result
+}

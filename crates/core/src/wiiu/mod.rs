@@ -56,6 +56,34 @@ impl Report {
 
 static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Everything the Wii U conversions since the last take_summary did (the Compatibility page's tests).
+#[derive(Debug, Default, Clone)]
+pub struct Summary {
+    pub wiiu: bool,
+    pub converted: usize,
+    pub textures: usize,
+    pub stock: usize,
+    pub not_needed: usize,
+    pub skipped: Vec<(String, String)>,
+}
+
+static SUMMARY: Mutex<Option<Summary>> = Mutex::new(None);
+
+fn add_to_summary(report: &Report, not_needed: usize) {
+    let mut summary = SUMMARY.lock();
+    let s = summary.get_or_insert_with(Summary::default);
+    s.wiiu = true;
+    s.converted += report.converted;
+    s.textures += report.textures;
+    s.stock += report.stock;
+    s.not_needed += not_needed;
+    s.skipped.extend(report.left_out.iter().cloned());
+}
+
+pub fn take_summary() -> Summary {
+    SUMMARY.lock().take().unwrap_or_default()
+}
+
 /// What the conversions since the last call have to tell the player.
 pub fn take_notes() -> Vec<String> {
     std::mem::take(&mut *NOTES.lock())
@@ -98,6 +126,7 @@ pub fn convert_tree_to(root: &Path, content: &str, aoc: &str, game: &[PathBuf]) 
         log::debug!("Left out {file}: {reason}");
     }
     NOTES.lock().extend(report.lines());
+    add_to_summary(&report, done.not_needed);
     Ok(report)
 }
 
@@ -109,6 +138,7 @@ pub fn note_package(converted: usize, textures: usize, stock: usize, left_out: V
         log::info!("{line}");
     }
     NOTES.lock().extend(report.lines());
+    add_to_summary(&report, 0);
 }
 
 #[cfg(test)]

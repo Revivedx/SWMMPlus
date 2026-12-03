@@ -734,6 +734,31 @@ impl App {
                         Ok(Message::SavesChanged(Some("SW_Saves_Restored".localize().into())))
                     });
                 }
+                Message::SelectCompatFile => {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_title("Compat_Pick".localize())
+                        .add_filter("Any mod", swmm_core::import::MOD_EXTENSIONS)
+                        .add_filter("All files (*.*)", &["*"])
+                        .pick_file()
+                    {
+                        let file = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                        let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                        self.do_update(Message::TestCompat { path, id: 0, name, file, downloaded: false });
+                    }
+                }
+                Message::TestCompat { path, id, name, file, downloaded } => {
+                    self.page = super::frame::Page::Compat;
+                    self.do_task(move |core| jobs::test_compat(&core, &path, id, &name, &file, downloaded));
+                }
+                Message::CompatTested(entry) => {
+                    self.busy.set(false);
+                    self.compat.borrow_mut().tested(*entry);
+                    self.page = super::frame::Page::Compat;
+                }
+                Message::ShowCompat(query) => {
+                    self.compat.borrow_mut().query = query;
+                    self.page = super::frame::Page::Compat;
+                }
                 Message::SavesChanged(note) => {
                     self.busy.set(false);
                     *self.saves.borrow_mut() = None;

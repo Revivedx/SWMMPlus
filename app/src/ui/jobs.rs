@@ -70,6 +70,25 @@ fn is_probably_a_bnp(path: &Path) -> bool {
     }
 }
 
+/// Converts a mod file without installing it, for the Compatibility page (SWMM 0.2, by fud).
+pub fn test_compat(core: &Manager, path: &Path, id: u64, name: &str, file: &str, downloaded: bool) -> Result<Message> {
+    log::info!("Testing how {file} converts…");
+    if let Err(e) = swmm_core::savage_wind::current_game_files(&core.settings()) {
+        if downloaded {
+            swmm_core::util::remove_temp(path);
+        }
+        return Err(e).context("Compat_NeedsGame".localize().to_string());
+    }
+    let test = swmm_core::compat::test_file(core, path);
+    if downloaded {
+        swmm_core::util::remove_temp(path);
+    }
+    let entry = test.entry(id, name, file);
+    swmm_core::compat::remember(&entry)?;
+    log::info!("{}: {:?} {}", entry.name, entry.status, entry.reason);
+    Ok(Message::CompatTested(Box::new(entry)))
+}
+
 pub fn is_modpack(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())

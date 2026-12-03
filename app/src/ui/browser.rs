@@ -142,13 +142,16 @@ enum BrowseEvent {
     Page(u64, Result<(Vec<BrowseMod>, bool)>),
     Details(Result<BrowseDetails>),
     Thumbnail(u64, Option<(ColorImage, ColorImage)>),
-    Downloaded(Result<(PathBuf, SourceInfo)>),
+    /// A download, and the mod id, name and file when it was for the Compatibility page's test.
+    Downloaded(Result<(PathBuf, SourceInfo)>, Option<(u64, String, String)>),
 }
 
 pub struct BrowserState {
     query: String,
     sort: BrowseSort,
     platform: BrowsePlatform,
+    /// Messages for the app from the details panel (opening the Compatibility page).
+    pending: Vec<Message>,
     page: u32,
     results: Vec<BrowseMod>,
     has_more: bool,
@@ -181,6 +184,7 @@ impl Default for BrowserState {
             query: String::new(),
             sort: BrowseSort::Popular,
             platform: BrowsePlatform::Switch,
+            pending: Vec::new(),
             page: 1,
             results: Vec::new(),
             has_more: false,
@@ -848,9 +852,13 @@ impl BrowserState {
                     });
                     self.thumbnails.insert(id, texture);
                 }
-                BrowseEvent::Downloaded(result) => {
+                BrowseEvent::Downloaded(result, test) => {
                     self.downloading = None;
                     match result {
+                        Ok((path, _)) if test.is_some() => {
+                            let (id, name, file) = test.unwrap_or_default();
+                            sender.send(Message::TestCompat { path, id, name, file, downloaded: true }).unwrap_or(())
+                        }
                         Ok((path, source)) => sender.send(Message::OpenDownloadedMod(path, source)).unwrap_or(()),
                         Err(e) => sender.send(Message::Error(e.into())).unwrap_or(()),
                     }
@@ -860,7 +868,7 @@ impl BrowserState {
         }
     }
 
-    fn start_download(&mut self, file: BrowseFile, details: BrowseDetails) {
+    fn start_download(&mut self, file: BrowseFile, details: BrowseDetails, test: bool) {
         self.downloading = Some(file.name.clone());
         self.download_done.store(0, Ordering::Relaxed);
         self.download_total.store(file.size, Ordering::Relaxed);
@@ -869,8 +877,9 @@ impl BrowserState {
         let done = self.download_done.clone();
         let total = self.download_total.clone();
         std::thread::spawn(move || {
+            let test = test.then(|| (details.id, details.name.clone(), file.name.clone()));
             let result = download(file, &done, &total).map(|path| (path, source_info(&details)));
-            tx.send(BrowseEvent::Downloaded(result)).unwrap_or(());
+            tx.send(BrowseEvent::Downloaded(result, test)).unwrap_or(());
         });
     }
 }
@@ -880,6 +889,9 @@ impl App {
         let sender = self.channel.0.clone();
         let mut state = self.browser.borrow_mut();
         state.poll(ui.ctx(), &sender);
+        for message in state.pending.drain(..) {
+            sender.send(message).unwrap_or(());
+        }
         if !state.loaded_once {
             state.loaded_once = true;
             state.reload();
@@ -1405,6 +1417,18 @@ fn render_details_body(ui: &mut Ui, state: &mut BrowserState) {
     if ui.icon_text_button("Browse_OpenPage".localize(), Icon::External).clicked() {
         open::that(&details.url).unwrap_or(());
     }
+    // How the mod converts, when it was tested (SWMM 0.2, by fud).
+    if let Some(entry) = swmm_core::compat::lookup(details.id) {
+        ui.add_space(10.0);
+        let (color, label) = super::compat::look(entry.status);
+        ui.horizontal(|ui| {
+            super::frame::chip(ui, &label, color);
+            if ui.link("Browse_Compat_See".localize()).clicked() {
+                state.pending.push(Message::ShowCompat(entry.name.clone()));
+                ui.ctx().request_repaint();
+            }
+        });
+    }
     ui.add_space(14.0);
     ui.label(RichText::new("Browse_Files".localize()).size(13.0).strong().color(palette.muted));
     ui.add_space(4.0);
@@ -1440,14 +1464,28 @@ fn render_details_body(ui: &mut Ui, state: &mut BrowserState) {
                 if downloading {
                     render_download_progress(ui, state);
                 } else {
-                    let clicked = ui
+                    let (install, test) = ui
                         .add_enabled_ui(busy.is_none(), |ui| {
-                            chrome::fancy_button(ui, Icon::Download, &"Browse_Install".localize(), ui.available_width(), 30.0)
+                            let install =
+                                chrome::fancy_button(ui, Icon::Download, &"Browse_Install".localize(), ui.available_width(), 30.0);
+                            ui.add_space(2.0);
+                            // Converts the file without installing it (the Compatibility page, SWMM 0.2 by fud).
+                            let test = ui
+                                .add_sized(
+                                    Vec2::new(ui.available_width(), 26.0),
+                                    egui::Button::new(swmm_widgets::icons::icon_text_job(
+                                        ui,
+                                        Icon::ListCheck,
+                                        &"Browse_TestCompat".localize(),
+                                        None,
+                                    )),
+                                )
+                                .on_hover_text("Browse_TestCompat_Help".localize());
+                            (install.clicked(), test.clicked())
                         })
-                        .inner
-                        .clicked();
-                    if clicked {
-                        state.start_download(file.clone(), details.clone());
+                        .inner;
+                    if install || test {
+                        state.start_download(file.clone(), details.clone(), test);
                     }
                 }
             });
