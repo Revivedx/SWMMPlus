@@ -4,6 +4,7 @@ pub mod bnp;
 pub mod button_icons;
 pub mod conflicts;
 pub mod core;
+pub mod crash;
 pub mod deploy;
 pub mod import;
 pub mod luts;

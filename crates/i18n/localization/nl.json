@@ -209,5 +209,15 @@
   "SW_Modpack_Share": "Delen als modpack",
   "SW_Modpack_Share_Desc": "Sla de mods, volgorde en opties van dit profiel op als één .swmmpack-bestand om naar een vriend te sturen",
   "SW_Modpack_Saved": "Modpack opgeslagen",
-  "SW_Modpack_Imported": "Modpack geïmporteerd als profiel"
+  "SW_Modpack_Imported": "Modpack geïmporteerd als profiel",
+  "SW_Crash_Title": "Savage Wind is onverwacht gestopt",
+  "SW_Crash_Desc": "Het spel is met een fout afgesloten. Dit heeft SWMM+ in het logboek gevonden.",
+  "SW_Crash_NoSuspects": "Geen enkele mod kon aan de fout worden gekoppeld. Gebeurt het vaker, zet dan de mods uit die je het laatst hebt toegevoegd.",
+  "SW_Crash_Suspects": "Deze mods wijzigen bestanden die vlak voor de fout worden genoemd:",
+  "SW_Crash_Files": "Bestanden genoemd in het logboek",
+  "SW_Crash_Log": "Laatste regels van het logboek",
+  "SW_Crash_Disable": "Deze uitzetten",
+  "SW_Crash_Disable_Desc": "Schakel de mods hierboven uit en speel opnieuw",
+  "SW_Crash_OpenLog": "Logboek openen",
+  "SW_Crash_Copy": "Kopiëren"
 }

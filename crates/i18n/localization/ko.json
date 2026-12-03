@@ -209,5 +209,15 @@
   "SW_Modpack_Share": "모드팩으로 공유",
   "SW_Modpack_Share_Desc": "이 프로필의 모드, 순서, 옵션을 .swmmpack 파일 하나로 저장해 친구에게 보낼 수 있습니다",
   "SW_Modpack_Saved": "모드팩을 저장했습니다",
-  "SW_Modpack_Imported": "모드팩을 프로필로 가져왔습니다:"
+  "SW_Modpack_Imported": "모드팩을 프로필로 가져왔습니다:",
+  "SW_Crash_Title": "Savage Wind가 예기치 않게 종료되었습니다",
+  "SW_Crash_Desc": "게임이 오류와 함께 종료되었습니다. SWMM이 로그에서 찾은 내용입니다.",
+  "SW_Crash_NoSuspects": "오류와 연결된 모드를 찾지 못했습니다. 계속 발생하면 최근에 추가한 모드를 꺼 보세요.",
+  "SW_Crash_Suspects": "오류 직전에 기록된 파일을 바꾸는 모드:",
+  "SW_Crash_Files": "로그에 기록된 파일",
+  "SW_Crash_Log": "로그의 마지막 줄",
+  "SW_Crash_Disable": "이 모드 끄기",
+  "SW_Crash_Disable_Desc": "위 모드를 비활성화한 뒤 다시 플레이합니다",
+  "SW_Crash_OpenLog": "로그 열기",
+  "SW_Crash_Copy": "복사"
 }

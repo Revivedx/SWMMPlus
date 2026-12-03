@@ -209,5 +209,15 @@
   "SW_Modpack_Share": "Partager en modpack",
   "SW_Modpack_Share_Desc": "Enregistrer les mods, l'ordre et les options de ce profil dans un fichier .swmmpack à envoyer à un ami",
   "SW_Modpack_Saved": "Modpack enregistré",
-  "SW_Modpack_Imported": "Modpack importé comme profil"
+  "SW_Modpack_Imported": "Modpack importé comme profil",
+  "SW_Crash_Title": "Savage Wind s'est arrêté de façon inattendue",
+  "SW_Crash_Desc": "Le jeu s'est fermé avec une erreur. Voici ce que SWMM+ a trouvé dans son journal.",
+  "SW_Crash_NoSuspects": "Aucun mod n'a pu être lié à l'erreur. Si cela se reproduit, désactivez les mods ajoutés le plus récemment.",
+  "SW_Crash_Suspects": "Ces mods modifient des fichiers mentionnés juste avant l'erreur :",
+  "SW_Crash_Files": "Fichiers mentionnés dans le journal",
+  "SW_Crash_Log": "Dernières lignes du journal",
+  "SW_Crash_Disable": "Les désactiver",
+  "SW_Crash_Disable_Desc": "Désactiver les mods ci-dessus, puis rejouer",
+  "SW_Crash_OpenLog": "Ouvrir le journal",
+  "SW_Crash_Copy": "Copier"
 }

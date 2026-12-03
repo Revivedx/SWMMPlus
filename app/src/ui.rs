@@ -6,6 +6,7 @@ mod intro;
 mod browser;
 mod luts;
 mod conflicts;
+mod crash;
 pub(crate) mod jobs;
 mod menus;
 mod mod_info;
@@ -124,6 +125,8 @@ pub enum Message {
     CloseConfirm,
     CloseError,
     CloseChangelog,
+    GameCrashed(Box<swmm_core::crash::CrashReport>),
+    CloseCrash,
     Confirm(Box<Message>, String),
     DeleteProfile(String),
     Deploy,
@@ -250,6 +253,7 @@ pub struct App {
     intro: intro::Intro,
     theme_fade: Option<intro::ThemeFade>,
     changelog: Option<String>,
+    crash: Option<Box<swmm_core::crash::CrashReport>>,
 }
 
 impl App {
@@ -316,6 +320,7 @@ impl App {
             mod_list_filter: "".parse().unwrap(),
             mods,
             temp_settings,
+            crash: None,
             changelog: {
                 let settings = core.settings();
                 let first_run = settings.last_version.is_none() || settings.platform_config().is_none();
@@ -398,6 +403,7 @@ impl App {
             || self.install_link.is_some()
             || self.meta_input.is_open()
             || self.changelog.is_some()
+            || self.crash.is_some()
     }
 
     fn do_update(&self, message: Message) {
@@ -512,6 +518,7 @@ impl eframe::App for App {
         self.render_licenses(ctx);
         self.render_option_picker(ctx);
         self.render_changelog(ctx);
+        self.render_crash(ctx);
         self.meta_input.ui(ctx);
         self.render_busy(ctx, frame);
         self.toasts.show(ctx);

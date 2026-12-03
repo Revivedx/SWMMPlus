@@ -209,5 +209,15 @@
   "SW_Modpack_Share": "Modパックとして共有",
   "SW_Modpack_Share_Desc": "このプロファイルのMod・順番・オプションを1つの.swmmpackファイルに保存して友達に送れます",
   "SW_Modpack_Saved": "Modパックを保存しました",
-  "SW_Modpack_Imported": "Modパックをプロファイルとして読み込みました:"
+  "SW_Modpack_Imported": "Modパックをプロファイルとして読み込みました:",
+  "SW_Crash_Title": "Savage Windが予期せず終了しました",
+  "SW_Crash_Desc": "ゲームがエラーで終了しました。SWMMがログから見つけた内容です。",
+  "SW_Crash_NoSuspects": "エラーに関係するModは見つかりませんでした。繰り返し起きる場合は、最近追加したModをオフにしてください。",
+  "SW_Crash_Suspects": "エラー直前に記録されたファイルを変更しているMod:",
+  "SW_Crash_Files": "ログに記録されたファイル",
+  "SW_Crash_Log": "ログの最後の行",
+  "SW_Crash_Disable": "これらをオフにする",
+  "SW_Crash_Disable_Desc": "上のModを無効にして、もう一度プレイします",
+  "SW_Crash_OpenLog": "ログを開く",
+  "SW_Crash_Copy": "コピー"
 }

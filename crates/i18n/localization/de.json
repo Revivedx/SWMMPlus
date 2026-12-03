@@ -209,5 +209,15 @@
   "SW_Modpack_Share": "Als Modpack teilen",
   "SW_Modpack_Share_Desc": "Mods, Reihenfolge und Optionen dieses Profils als eine .swmmpack-Datei speichern, um sie Freunden zu schicken",
   "SW_Modpack_Saved": "Modpack gespeichert",
-  "SW_Modpack_Imported": "Modpack importiert als Profil"
+  "SW_Modpack_Imported": "Modpack importiert als Profil",
+  "SW_Crash_Title": "Savage Wind wurde unerwartet beendet",
+  "SW_Crash_Desc": "Das Spiel wurde mit einem Fehler beendet. Das hat SWMM+ im Log gefunden.",
+  "SW_Crash_NoSuspects": "Keine Mod konnte mit dem Fehler in Verbindung gebracht werden. Wenn es wieder passiert, schalte die zuletzt hinzugefügten Mods aus.",
+  "SW_Crash_Suspects": "Diese Mods ändern Dateien, die kurz vor dem Fehler erwähnt werden:",
+  "SW_Crash_Files": "Im Log erwähnte Dateien",
+  "SW_Crash_Log": "Letzte Zeilen des Logs",
+  "SW_Crash_Disable": "Diese ausschalten",
+  "SW_Crash_Disable_Desc": "Die oben genannten Mods deaktivieren und dann erneut spielen",
+  "SW_Crash_OpenLog": "Log öffnen",
+  "SW_Crash_Copy": "Kopieren"
 }

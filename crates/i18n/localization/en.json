@@ -265,5 +265,15 @@
   "SW_Modpack_Share": "Share as modpack",
   "SW_Modpack_Share_Desc": "Save this profile's mods, order and options as one .swmmpack file to send to a friend",
   "SW_Modpack_Saved": "Modpack saved",
-  "SW_Modpack_Imported": "Modpack imported as profile"
+  "SW_Modpack_Imported": "Modpack imported as profile",
+  "SW_Crash_Title": "Savage Wind stopped unexpectedly",
+  "SW_Crash_Desc": "The game closed with an error. Here is what SWMM+ found in its log.",
+  "SW_Crash_NoSuspects": "No mod could be linked to the error. If it keeps happening, try turning off the mods you added most recently.",
+  "SW_Crash_Suspects": "These mods change files mentioned just before the error:",
+  "SW_Crash_Files": "Files mentioned in the log",
+  "SW_Crash_Log": "Last lines of the log",
+  "SW_Crash_Disable": "Turn these off",
+  "SW_Crash_Disable_Desc": "Disable the mods listed above, then try playing again",
+  "SW_Crash_OpenLog": "Open log",
+  "SW_Crash_Copy": "Copy"
 }

@@ -707,6 +707,11 @@ impl App {
                 }
 
                 Message::CloseChangelog => self.changelog = None,
+                Message::GameCrashed(report) => {
+                    self.crash = Some(report);
+                    ctx.request_repaint();
+                }
+                Message::CloseCrash => self.crash = None,
                 Message::Notice(msg) => {
                     self.toasts.add({
                         let mut toast = Toast::warning(msg);

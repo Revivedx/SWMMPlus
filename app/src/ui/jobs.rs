@@ -305,10 +305,47 @@ pub fn launch_savage_wind(core: &Manager, mods: Vec<Mod>, dirty: Manifest) -> Re
         .deploy()
         .context("Failed to deploy the mods before starting Savage Wind")?;
     after_deploy(core);
-    let settings = core.settings();
+    let settings = core.settings().clone();
     let child = swmm_core::savage_wind::launch(&settings)?;
     log::info!("Savage Wind started (process {})", child.id());
+    // If it closes with an error, the mods its log names are offered to turn off (SWMM 0.2, by fud).
+    let mods: Vec<Mod> = core.mod_manager().all_mods().collect();
+    std::thread::spawn(move || watch_game(child, settings, mods));
     Ok(Message::Launched)
+}
+
+/// Waits until savagewind.log hasn't changed for 10 s: the game may still be writing it after its process ended.
+fn wait_until_log_is_quiet(settings: &swmm_core::settings::Settings) {
+    let Some(path) = swmm_core::crash::log_path(settings) else {
+        return;
+    };
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(12 * 3600) {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let age = std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .unwrap_or_default();
+        if age > std::time::Duration::from_secs(10) {
+            break;
+        }
+    }
+}
+
+fn watch_game(mut child: std::process::Child, settings: swmm_core::settings::Settings, mods: Vec<Mod>) {
+    let Ok(status) = child.wait() else {
+        return;
+    };
+    let exit_ok = status.success();
+    log::info!("Savage Wind's process ended ({status})");
+    if exit_ok {
+        wait_until_log_is_quiet(&settings);
+    }
+    if let Some(report) = swmm_core::crash::check(&settings, exit_ok, &mods) {
+        log::warn!("Savage Wind stopped unexpectedly: {}", report.reason);
+        send_message(Message::GameCrashed(Box::new(report)));
+    }
 }
 
 pub fn open_configuration(core: &Manager, mods: Vec<Mod>, dirty: Manifest) -> Result<Message> {
