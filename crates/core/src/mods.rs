@@ -440,6 +440,25 @@ impl Manager {
         })
     }
 
+    /// Removes from a stored package what it copies unchanged from the game, so it can't undo another mod's changes
+    /// and takes less room (SWMM 0.2, by fud).
+    fn slim_stored(&self, path: &Path, name: &str) {
+        if !path.is_file() {
+            return;
+        }
+        let Some(dump) = self.settings.upgrade().and_then(|s| s.read().dump()) else { return };
+        match crate::slim::slim_mod(path, &dump) {
+            Ok(s) if s.total() > 0 => log::info!(
+                "Removed what {name} copies unchanged from the game: {} files, {} layout files, {} textures",
+                s.files,
+                s.layout_files,
+                s.textures
+            ),
+            Ok(_) => {}
+            Err(e) => log::warn!("Could not remove unchanged game files from {name}: {e:?}"),
+        }
+    }
+
     pub fn add(&self, mod_path: &Path, profile: Option<&String>) -> Result<Mod> {
         let mut old_version = None;
         let mod_name = {
@@ -488,6 +507,8 @@ impl Manager {
                 util::copy_dir(mod_path, &stored_path)
                     .context("Failed to copy mod to storage folder")?;
             }
+            // Only what the mod really changes is kept (SWMM 0.2, by fud).
+            self.slim_stored(&stored_path, &mod_name);
         }
         // What's left of the package SWMM+ made goes now, not when SWMM+ closes.
         util::remove_temp_holding(mod_path);

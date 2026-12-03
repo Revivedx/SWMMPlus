@@ -6040,7 +6040,7 @@ dependencies = [
 [[package]]
 name = "uk-content"
 version = "0.17.1"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d264dbbaf62e8ad474bc26fe14a90b538111ff10"
+source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
 dependencies = [
  "almost",
  "anyhow",
@@ -6068,7 +6068,7 @@ dependencies = [
 [[package]]
 name = "uk-content-derive"
 version = "0.1.0"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d264dbbaf62e8ad474bc26fe14a90b538111ff10"
+source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
 dependencies = [
  "proc-macro2 1.0.106",
  "quote 1.0.46",
@@ -6078,7 +6078,7 @@ dependencies = [
 [[package]]
 name = "uk-localization"
 version = "0.17.1"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d264dbbaf62e8ad474bc26fe14a90b538111ff10"
+source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
 dependencies = [
  "dashmap",
  "parking_lot",
@@ -6089,7 +6089,7 @@ dependencies = [
 [[package]]
 name = "uk-mod"
 version = "0.17.1"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d264dbbaf62e8ad474bc26fe14a90b538111ff10"
+source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
 dependencies = [
  "anyhow",
  "anyhow_ext",
@@ -6129,7 +6129,7 @@ dependencies = [
 [[package]]
 name = "uk-reader"
 version = "0.17.1"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d264dbbaf62e8ad474bc26fe14a90b538111ff10"
+source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
 dependencies = [
  "anyhow",
  "anyhow_ext",
@@ -6156,7 +6156,7 @@ dependencies = [
 [[package]]
 name = "uk-util"
 version = "0.17.1"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d264dbbaf62e8ad474bc26fe14a90b538111ff10"
+source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
 
 [[package]]
 name = "unicase"

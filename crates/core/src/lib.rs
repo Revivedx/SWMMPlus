@@ -10,6 +10,7 @@ pub mod maphd;
 pub mod mods;
 pub mod origin;
 pub mod settings;
+pub mod slim;
 pub mod source;
 pub mod steam;
 pub mod rebase;

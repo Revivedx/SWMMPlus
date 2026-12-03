@@ -560,6 +560,19 @@ impl Manager {
             .with_manifest(manifest)
         } else {
             log::info!("Manifest not provided, remerging all mods");
+            for m in mod_manager.read().mods().filter(|m| m.path.is_file() && !crate::slim::is_slim(&m.path)) {
+                match crate::slim::slim_mod(&m.path, &dump) {
+                    Ok(s) if s.total() > 0 => log::info!(
+                        "Removed what {} copies unchanged from the game: {} files, {} layout files, {} textures",
+                        m.meta.name,
+                        s.files,
+                        s.layout_files,
+                        s.textures
+                    ),
+                    Ok(_) => {}
+                    Err(e) => log::warn!("Could not remove unchanged game files from {}: {e:?}", m.meta.name),
+                }
+            }
             let mut total_manifest = Manifest::default();
             let mods = mod_manager
                 .read()
