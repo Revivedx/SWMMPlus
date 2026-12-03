@@ -8,6 +8,7 @@ pub mod deploy;
 pub mod import;
 pub mod luts;
 pub mod maphd;
+pub mod modpack;
 pub mod mods;
 pub mod origin;
 pub mod settings;

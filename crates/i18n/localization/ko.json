@@ -203,5 +203,11 @@
   "SW_Conflicts_Hint": "SWMM은 이해할 수 있는 파일을 병합합니다. 나머지는 목록에서 더 아래에 있는 모드가 우선합니다.",
   "SW_Conflicts_MoveBelow": "아래로 이동",
   "SW_Conflicts_MoveBelow_Desc": "이 모드를 덮어쓰는 모드 바로 아래로 옮겨 이 모드가 우선하게 합니다",
-  "SW_Conflicts_Overridden": "목록 아래의 다른 모드가 이 모드의 일부 파일을 교체합니다"
+  "SW_Conflicts_Overridden": "목록 아래의 다른 모드가 이 모드의 일부 파일을 교체합니다",
+  "SW_Modpack_Import": "모드팩 가져오기",
+  "SW_Modpack_Import_Desc": ".swmmpack 파일을 모드, 순서, 옵션과 함께 새 프로필로 설치합니다",
+  "SW_Modpack_Share": "모드팩으로 공유",
+  "SW_Modpack_Share_Desc": "이 프로필의 모드, 순서, 옵션을 .swmmpack 파일 하나로 저장해 친구에게 보낼 수 있습니다",
+  "SW_Modpack_Saved": "모드팩을 저장했습니다",
+  "SW_Modpack_Imported": "모드팩을 프로필로 가져왔습니다:"
 }

@@ -70,7 +70,28 @@ fn is_probably_a_bnp(path: &Path) -> bool {
     }
 }
 
+pub fn is_modpack(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(swmm_core::modpack::EXTENSION))
+}
+
+pub fn import_modpack(core: &Manager, path: &Path) -> Result<Message> {
+    log::info!("Importing the modpack {}", path.display());
+    let profile = swmm_core::modpack::import(core, path)?;
+    Ok(Message::ModpackImported(profile))
+}
+
+pub fn export_modpack(core: &Manager, profile: &str, dest: &Path) -> Result<Message> {
+    let count = swmm_core::modpack::export(core, profile, dest)?;
+    Ok(Message::ModpackSaved(count))
+}
+
 pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>) -> Result<Message> {
+    // A modpack dropped on the window installs as a new profile.
+    if is_modpack(path) {
+        return import_modpack(core, path);
+    }
     let mut scope = swmm_core::util::TempScope::begin();
     let mod_ = read_mod(core, path, meta)?;
     scope.keep(&mod_.path);

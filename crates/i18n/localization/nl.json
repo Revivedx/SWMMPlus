@@ -203,5 +203,11 @@
   "SW_Conflicts_Hint": "SWMM+ voegt bestanden samen die het begrijpt. Voor de rest wint de mod die lager in de lijst staat.",
   "SW_Conflicts_MoveBelow": "Eronder zetten",
   "SW_Conflicts_MoveBelow_Desc": "Zet deze mod direct onder de mod die hem overschrijft, zodat deze mod wint",
-  "SW_Conflicts_Overridden": "Een andere mod lager in de lijst vervangt een deel van de bestanden van deze mod"
+  "SW_Conflicts_Overridden": "Een andere mod lager in de lijst vervangt een deel van de bestanden van deze mod",
+  "SW_Modpack_Import": "Modpack importeren",
+  "SW_Modpack_Import_Desc": "Installeer een .swmmpack-bestand als nieuw profiel, met mods, volgorde en opties",
+  "SW_Modpack_Share": "Delen als modpack",
+  "SW_Modpack_Share_Desc": "Sla de mods, volgorde en opties van dit profiel op als één .swmmpack-bestand om naar een vriend te sturen",
+  "SW_Modpack_Saved": "Modpack opgeslagen",
+  "SW_Modpack_Imported": "Modpack geïmporteerd als profiel"
 }

@@ -203,5 +203,11 @@
   "SW_Conflicts_Hint": "SWMM+ 会合并它能识别的文件。其余文件以列表中靠下的模组为准。",
   "SW_Conflicts_MoveBelow": "移到下方",
   "SW_Conflicts_MoveBelow_Desc": "把此模组移到覆盖它的模组正下方,让此模组优先",
-  "SW_Conflicts_Overridden": "列表中靠下的另一个模组替换了此模组的部分文件"
+  "SW_Conflicts_Overridden": "列表中靠下的另一个模组替换了此模组的部分文件",
+  "SW_Modpack_Import": "导入模组包",
+  "SW_Modpack_Import_Desc": "将 .swmmpack 文件连同模组、顺序和选项安装为新的配置",
+  "SW_Modpack_Share": "分享为模组包",
+  "SW_Modpack_Share_Desc": "将此配置的模组、顺序和选项保存为一个 .swmmpack 文件,发给朋友",
+  "SW_Modpack_Saved": "模组包已保存",
+  "SW_Modpack_Imported": "模组包已导入为配置"
 }

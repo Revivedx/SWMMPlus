@@ -298,7 +298,7 @@ fn dirs_breadth_first(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn files_in(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn files_in(root: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = jwalk::WalkDir::new(root)
         .into_iter()
         .filter_map(|e| e.ok())

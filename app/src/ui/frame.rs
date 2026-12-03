@@ -812,6 +812,17 @@ impl App {
                 {
                     self.do_update(Message::NewProfile);
                 }
+                ui.add_space(4.0);
+                if ui
+                    .add(
+                        egui::Button::new(egui::WidgetText::from(icon_text_job_owned(ui, Icon::Import, &"SW_Modpack_Import".localize())))
+                            .min_size(Vec2::new(ui.available_width(), 32.0)),
+                    )
+                    .on_hover_text("SW_Modpack_Import_Desc".localize())
+                    .clicked()
+                {
+                    self.do_update(Message::SelectModpack);
+                }
                 ui.add_space(10.0);
                 egui::ScrollArea::vertical().drag_to_scroll(false)
                     .id_source("profilesListScroll")
@@ -902,6 +913,17 @@ impl App {
                         .clicked()
                     {
                         self.do_update(Message::DuplicateProfile(selected.clone()));
+                    }
+                    if ui
+                        .add_enabled(
+                            total > 0,
+                            egui::Button::new(icon_text_job_owned(ui, Icon::Package, &"SW_Modpack_Share".localize()))
+                                .min_size(Vec2::new(0.0, 30.0)),
+                        )
+                        .on_hover_text("SW_Modpack_Share_Desc".localize())
+                        .clicked()
+                    {
+                        self.do_update(Message::ExportModpack(selected.clone()));
                     }
                     let delete = ui
                         .add_enabled(

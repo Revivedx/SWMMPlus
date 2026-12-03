@@ -338,6 +338,29 @@ impl Manager {
         );
     }
 
+    pub fn current_profile(&self) -> &str {
+        &self.current_profile
+    }
+
+    /// Forgets a profile that isn't the current one (a modpack that failed to install).
+    pub fn forget_profile(&self, name: &str) {
+        if name != self.current_profile {
+            self.profiles.remove(name);
+        }
+    }
+
+    /// Loads a profile from its folder if it isn't loaded yet.
+    pub fn ensure_profile(&self, name: &str) -> Result<()> {
+        if self.profiles.contains_key(name) {
+            return Ok(());
+        }
+        if !self.dir.join(name).join("profile.yml").is_file() {
+            anyhow_ext::bail!("The profile {name} doesn't exist");
+        }
+        self.add_profile(name.into());
+        Ok(())
+    }
+
     pub fn create_profile_if(&self, profile: &str) -> Result<()> {
         let path = self.dir.join(profile);
         if !path.exists() {
@@ -510,8 +533,14 @@ impl Manager {
             // Only what the mod really changes is kept (SWMM 0.2, by fud).
             self.slim_stored(&stored_path, &mod_name);
         }
-        // What's left of the package SWMM+ made goes now, not when SWMM+ closes.
-        util::remove_temp_holding(mod_path);
+        // What's left of the package SWMM+ made goes now, not when SWMM+ closes: the package, and its folder once
+        // nothing else is in it (a modpack keeps its other mods there until they're installed).
+        if util::is_temp(mod_path) {
+            if mod_path.is_file() {
+                fs::remove_file(mod_path).unwrap_or(());
+            }
+            util::remove_empty_temp_parents(mod_path);
+        }
         let reader = ModReader::open_peek(&stored_path, vec![])?;
         let mut mod_ = Mod::from_reader(reader);
         mod_.enabled = true;

@@ -218,6 +218,42 @@ impl App {
                         .for_each(|(_, p)| fs::remove_file(p).unwrap_or_default());
                     self.busy.set(false);
                 }
+                Message::SelectModpack => {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_title("SW_Modpack_Import".localize())
+                        .add_filter("SWMM+ modpack (*.swmmpack)", &[swmm_core::modpack::EXTENSION])
+                        .pick_file()
+                    {
+                        self.do_update(Message::ImportModpack(path));
+                    }
+                }
+                Message::ImportModpack(path) => {
+                    self.do_task(move |core| jobs::import_modpack(&core, &path));
+                }
+                Message::ExportModpack(profile) => {
+                    if let Some(dest) = rfd::FileDialog::new()
+                        .set_title("SW_Modpack_Share".localize())
+                        .set_file_name(format!("{profile}.{}", swmm_core::modpack::EXTENSION))
+                        .add_filter("SWMM+ modpack (*.swmmpack)", &[swmm_core::modpack::EXTENSION])
+                        .save_file()
+                    {
+                        self.do_task(move |core| jobs::export_modpack(&core, &profile, &dest));
+                    }
+                }
+                Message::ModpackImported(profile) => {
+                    self.busy.set(false);
+                    self.toasts.add({
+                        let mut toast = Toast::success(format!("{} {profile}", "SW_Modpack_Imported".localize()));
+                        toast.set_duration(Some(Duration::new(3, 0)));
+                        toast
+                    });
+                    self.do_update(Message::ReloadProfiles);
+                    self.do_update(Message::ResetMods(None));
+                }
+                Message::ModpackSaved(count) => {
+                    self.busy.set(false);
+                    self.do_update(Message::Toast(format!("{} ({count})", "SW_Modpack_Saved".localize())));
+                }
                 Message::ReloadProfiles => {
                     self.profiles_state.borrow_mut().reload(&self.core);
                     self.busy.set(false);

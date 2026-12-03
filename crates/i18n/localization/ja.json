@@ -203,5 +203,11 @@
   "SW_Conflicts_Hint": "SWMMは理解できるファイルを統合します。それ以外はリストの下にあるModが優先されます。",
   "SW_Conflicts_MoveBelow": "下に移動",
   "SW_Conflicts_MoveBelow_Desc": "このModを上書きしているModのすぐ下に移動して、このModを優先させます",
-  "SW_Conflicts_Overridden": "リストの下にある別のModがこのModのファイルの一部を置き換えています"
+  "SW_Conflicts_Overridden": "リストの下にある別のModがこのModのファイルの一部を置き換えています",
+  "SW_Modpack_Import": "Modパックを読み込む",
+  "SW_Modpack_Import_Desc": ".swmmpackファイルを、Mod・順番・オプションごと新しいプロファイルとしてインストールします",
+  "SW_Modpack_Share": "Modパックとして共有",
+  "SW_Modpack_Share_Desc": "このプロファイルのMod・順番・オプションを1つの.swmmpackファイルに保存して友達に送れます",
+  "SW_Modpack_Saved": "Modパックを保存しました",
+  "SW_Modpack_Imported": "Modパックをプロファイルとして読み込みました:"
 }

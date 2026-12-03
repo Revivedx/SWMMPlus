@@ -259,5 +259,11 @@
   "SW_Conflicts_Hint": "SWMM+ combina los archivos que entiende. Para los demás, gana el mod que está más abajo en la lista.",
   "SW_Conflicts_MoveBelow": "Mover debajo",
   "SW_Conflicts_MoveBelow_Desc": "Coloca este mod justo debajo del que lo sobrescribe, para que este mod gane",
-  "SW_Conflicts_Overridden": "Otro mod más abajo en la lista reemplaza algunos archivos de este mod"
+  "SW_Conflicts_Overridden": "Otro mod más abajo en la lista reemplaza algunos archivos de este mod",
+  "SW_Modpack_Import": "Importar modpack",
+  "SW_Modpack_Import_Desc": "Instala un archivo .swmmpack como un perfil nuevo, con sus mods, orden y opciones",
+  "SW_Modpack_Share": "Compartir como modpack",
+  "SW_Modpack_Share_Desc": "Guarda los mods, el orden y las opciones de este perfil en un archivo .swmmpack para enviarlo a un amigo",
+  "SW_Modpack_Saved": "Modpack guardado",
+  "SW_Modpack_Imported": "Modpack importado como perfil"
 }

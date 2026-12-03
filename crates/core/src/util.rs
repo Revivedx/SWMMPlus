@@ -209,6 +209,30 @@ pub fn remove_old_system_temp() {
     }
 }
 
+/// Removes the temporary folders that hold `path` now.
+pub fn release_temp(path: &Path) {
+    let owners: Vec<PathBuf> = TEMP_FS.read().iter().filter(|t| path.starts_with(t)).cloned().collect();
+    for tmp in owners {
+        remove_temp(&tmp);
+    }
+    if path.exists() && is_temp(path) {
+        remove_temp(path);
+    }
+}
+
+/// Removes the empty folders that held `path`, up to the temp root.
+pub fn remove_empty_temp_parents(path: &Path) {
+    let root = temp_root();
+    let mut dir = path.parent();
+    while let Some(d) = dir {
+        if d == root || !d.starts_with(&root) || std::fs::remove_dir(d).is_err() {
+            break;
+        }
+        TEMP_FS.write().remove(d);
+        dir = d.parent();
+    }
+}
+
 /// Whether `path` is inside SWMM+'s temporary folder.
 pub fn is_temp(path: &Path) -> bool {
     path.starts_with(temp_root())
