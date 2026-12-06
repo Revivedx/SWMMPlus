@@ -13,7 +13,7 @@ mod menus;
 mod mod_info;
 mod mod_list;
 mod mod_options;
-mod net;
+pub(crate) mod net;
 mod profiles;
 mod settings;
 pub mod update;

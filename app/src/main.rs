@@ -10,6 +10,7 @@ use mimalloc::MiMalloc;
 static GLOBAL: MiMalloc = MiMalloc;
 include!(concat!(env!("OUT_DIR"), "/build_info.rs"));
 mod cli;
+mod controllers;
 mod ui;
 mod logger;
 
