@@ -259,5 +259,10 @@
   "Browse_Compat_See": "Voir sur la page Compatibilité",
   "Browse_TestCompat": "Tester la compatibilité",
   "Browse_TestCompat_Help": "Télécharge ce fichier et le convertit sans l’installer. Le téléchargement est supprimé ensuite.",
-  "Compat_NeedsGame": "Configurez d’abord Savage Wind et les fichiers du jeu. Le test convertit le mod à partir de vos fichiers du jeu."
+  "Compat_NeedsGame": "Configurez d’abord Savage Wind et les fichiers du jeu. Le test convertit le mod à partir de vos fichiers du jeu.",
+  "Mod_Enable_Selected": "Activer la sélection",
+  "Mod_Disable_Selected": "Désactiver la sélection",
+  "Mod_Reinstall": "Réinstaller",
+  "Mod_Select_All": "Tout sélectionner",
+  "Mod_Uninstall_Confirmation_Many": "Voulez-vous vraiment désinstaller ces {count} mods ?"
 }

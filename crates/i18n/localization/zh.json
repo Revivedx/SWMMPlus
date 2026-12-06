@@ -259,5 +259,10 @@
   "Browse_Compat_See": "在兼容性页面查看",
   "Browse_TestCompat": "测试兼容性",
   "Browse_TestCompat_Help": "下载此文件并在不安装的情况下进行转换。下载的文件随后会被删除。",
-  "Compat_NeedsGame": "请先设置 Savage Wind 和游戏文件。兼容性测试会使用你的游戏文件来转换模组。"
+  "Compat_NeedsGame": "请先设置 Savage Wind 和游戏文件。兼容性测试会使用你的游戏文件来转换模组。",
+  "Mod_Enable_Selected": "启用所选",
+  "Mod_Disable_Selected": "停用所选",
+  "Mod_Reinstall": "重新安装",
+  "Mod_Select_All": "全选",
+  "Mod_Uninstall_Confirmation_Many": "确定要卸载这 {count} 个模组吗？"
 }

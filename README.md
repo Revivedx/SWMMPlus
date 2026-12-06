@@ -60,6 +60,9 @@ other options.
 Install [Rust](https://rustup.rs), then run `build-windows.bat` on Windows or `build.sh` on Linux. The finished
 app is placed in the `dist` folder.
 
+On Nix or NixOS, `nix run github:Revivedx/SWMMPlus` builds and starts it, and `nix develop` opens a development
+shell. The flake comes from SWMM, where [Supersonic2510](https://github.com/Supersonic2510) added it.
+
 ## License and credits
 
 SWMM is free software under the [GNU General Public License v3.0](LICENSE).

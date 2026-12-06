@@ -30,29 +30,39 @@ impl ModInfo<'_> {
                     let mut vec = vec![0; file.size() as usize];
                     file.read_exact(&mut vec)?;
                     return Ok(Some(Arc::new(
-                        RetainedImage::from_image_bytes(mod_.meta.name.as_str(), &vec)
+                        super::frame::fitted_image(mod_.meta.name.as_str(), &vec, 960, 540)
                             .map_err(|e| anyhow::anyhow!("{}", e))?,
                     )));
                 }
             }
             Ok(None)
         }
-        static PREVIEW: LazyLock<RwLock<FxHashMap<usize, Option<Arc<RetainedImage>>>>> =
-            LazyLock::new(|| RwLock::new(FxHashMap::default()));
-        let mut preview = PREVIEW.write();
-        preview
-            .entry(self.0.hash())
-            .or_insert_with(|| {
-                match load_preview(self.0) {
-                    Ok(pre) => pre,
-                    Err(e) => {
-                        log::error!("Error loading mod preview: {}", e);
-                        None
-                    }
-                }
-            })
-            .clone()
+        if let Some(found) = PREVIEW.read().get(&self.0.hash()) {
+            return found.clone();
+        }
+        let loaded = match load_preview(self.0) {
+            Ok(pre) => pre,
+            Err(e) => {
+                log::error!("Error loading mod preview: {}", e);
+                None
+            }
+        };
+        PREVIEW.write().entry(self.0.hash()).or_insert(loaded).clone()
     }
+}
+
+#[allow(deprecated)]
+static PREVIEW: LazyLock<RwLock<FxHashMap<usize, Option<Arc<RetainedImage>>>>> =
+    LazyLock::new(|| RwLock::new(FxHashMap::default()));
+
+/// Drops the cached previews and file trees; they load again when shown (SWMM 0.2.4, by fud).
+pub fn release_previews() {
+    let mut previews = PREVIEW.write();
+    previews.clear();
+    previews.shrink_to_fit();
+    let mut roots = ROOTS.write();
+    roots.clear();
+    roots.shrink_to_fit();
 }
 
 pub static ROOTS: LazyLock<RwLock<FxHashMap<u64, PathNode>>> =

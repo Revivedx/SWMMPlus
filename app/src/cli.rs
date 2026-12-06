@@ -250,6 +250,11 @@ impl Runner {
             return Ok(None);
         };
         let mods = self.core.mod_manager();
+        // Another profile is loaded from its folder, or made when it doesn't exist yet.
+        let other_profile = profile.filter(|p| p.as_str() != mods.current_profile());
+        if let Some(p) = other_profile {
+            mods.ensure_profile(p).unwrap_or(());
+        }
         let mut mod_ = mods.add(&path, profile)?;
         mods.set_enabled(mod_.as_map_id(), true, profile)?;
         // No window to ask in: a mod with options gets the ones its author marked as default.
@@ -273,7 +278,20 @@ impl Runner {
             for option in &mod_.enabled_options {
                 println!("Option: {}", option.name);
             }
-            mods.set_enabled_options(mod_.as_map_id(), mod_.enabled_options.clone())?;
+            if let Some(p) = other_profile {
+                if let Some(m) = mods.get_profile(Some(p)).mods_mut().get_mut(&mod_.as_map_id()) {
+                    m.enabled_options = mod_.enabled_options.clone();
+                }
+            } else {
+                mods.set_enabled_options(mod_.as_map_id(), mod_.enabled_options.clone())?;
+            }
+        }
+        if let Some(p) = other_profile {
+            // The merged files are the active profile's: a mod put in another profile is merged when that one is
+            // switched to.
+            mods.save_profile(p)?;
+            println!("Added to profile {p}");
+            return Ok(Some(mod_));
         }
         mods.save()?;
         println!("Applying mod to load order...");
@@ -405,7 +423,21 @@ impl Runner {
             SwmmCmd::Uninstall(Uninstall { index, profile }) => {
                 let mut manifests = Manifest::default();
                 let mod_manager = self.core.mod_manager();
-                let mods = mod_manager.mods().collect::<Vec<_>>();
+                // Another profile's mods are listed and removed there, and that profile is saved.
+                let other_profile = profile.as_ref().filter(|p| p.as_str() != mod_manager.current_profile());
+                let mods = match other_profile {
+                    Some(p) => {
+                        mod_manager.ensure_profile(p)?;
+                        swmm_core::mods::Profile::iter(mod_manager.get_profile(Some(p)))
+                            .filter(|m| m.enabled)
+                            .collect::<Vec<_>>()
+                    }
+                    None => mod_manager.mods().collect::<Vec<_>>(),
+                };
+                let save = || match other_profile {
+                    Some(p) => mod_manager.save_profile(p),
+                    None => mod_manager.save(),
+                };
 
                 if let Some(index_value) = index {
                     let mod_ = mods
@@ -413,7 +445,7 @@ impl Runner {
                         .with_context(|| format!("Mod {} does not exist", index_value))?;
                     println!("Removing mod {}...", &mod_.meta.name);
                     mod_manager.del(mod_, profile.as_ref())?;
-                    mod_manager.save()?;
+                    save()?;
                     manifests.extend(mod_.manifest()?.as_ref());
                 } else {
                     println!("Installed mods:");
@@ -427,20 +459,21 @@ impl Runner {
                         );
                     }
                     print!("Enter mod(s) to uninstall, separated by commas: ");
-                    let mut manifests = Manifest::default();
                     for id in input!().replace(' ', "").split(',') {
                         let mod_ = mods
                             .get(id.trim().parse::<usize>().context("Invalid mod number")? - 1)
                             .with_context(|| format!("Mod {} does not exist", id))?;
                         println!("Removing mod {}...", &mod_.meta.name);
                         mod_manager.del(mod_, profile.as_ref())?;
-                        mod_manager.save()?;
+                        save()?;
                         manifests.extend(mod_.manifest()?.as_ref());
                     }
                 }
 
-                println!("Applying changes to merge...");
-                self.core.deploy_manager().apply(Some(manifests))?;
+                if other_profile.is_none() {
+                    println!("Applying changes to merge...");
+                    self.core.deploy_manager().apply(Some(manifests))?;
+                }
                 if self.cli.deploy {
                     self.deploy()?;
                 }

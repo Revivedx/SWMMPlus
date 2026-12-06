@@ -47,61 +47,209 @@ fn same_file(a: &Path, b: &Path) -> bool {
         )
 }
 
-fn find_exe_in(dir: &Path) -> Option<PathBuf> {
-    let entries = std::fs::read_dir(dir).ok()?;
-    entries
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .find(|p| p.is_file() && is_savage_wind_exe(p))
+// Finds Savage Wind wherever it is: a running copy first, then Steam libraries, the usual folders and every local
+// drive, a few folders deep, preferring a copy that's set up (SWMM 0.2.x, by fud).
+const SKIP_DIRS: &[&str] = &[
+    "windows",
+    "$recycle.bin",
+    "system volume information",
+    "programdata",
+    "appdata",
+    "node_modules",
+    "winsxs",
+    "recovery",
+    "perflogs",
+    "microsoft",
+    "windowsapps",
+    "common files",
+];
+
+fn names_the_game(name: &str) -> bool {
+    name.chars().filter(|c| c.is_alphanumeric()).collect::<std::string::String>().to_lowercase().contains("savage")
 }
 
-pub fn detect_executable() -> Option<PathBuf> {
-    let mut roots: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
-        if let Some(parent) = dir.parent() {
-            roots.push(parent.to_path_buf());
-        }
-        roots.push(dir);
-    }
-    for dir in [dirs2::download_dir(), dirs2::desktop_dir(), dirs2::document_dir(), dirs2::home_dir()]
-        .into_iter()
-        .flatten()
-    {
-        roots.push(dir);
-    }
-    if let Some(home) = dirs2::home_dir() {
-        roots.push(home.join("Games"));
-        roots.push(home.join("Applications"));
-    }
-    if cfg!(windows) {
-        for drive in ["C:\\", "D:\\", "E:\\"] {
-            let drive = PathBuf::from(drive);
-            roots.push(drive.join("Games"));
-            roots.push(drive.join("Program Files"));
-        }
-    }
-    for root in roots {
-        if let Some(exe) = find_exe_in(&root) {
-            return Some(exe);
-        }
+struct Search {
+    seen: std::collections::HashSet<PathBuf>,
+    found: Vec<PathBuf>,
+    budget: usize,
+}
 
-        let Ok(entries) = std::fs::read_dir(&root) else { continue };
-        for sub in entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()) {
-            if let Some(exe) = find_exe_in(&sub) {
-                return Some(exe);
+impl Search {
+    fn visit(&mut self, dir: &Path, depth: usize) {
+        if self.budget == 0 || self.found.len() >= 12 || !self.seen.insert(dir.to_path_buf()) {
+            return;
+        }
+        self.budget -= 1;
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut subs = Vec::new();
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else { continue };
+            let path = entry.path();
+            if is_savage_wind_exe(&path) && (kind.is_file() || cfg!(target_os = "macos") && kind.is_dir()) {
+                if !self.found.contains(&path) {
+                    self.found.push(path);
+                }
+            } else if kind.is_dir() {
+                subs.push(path);
             }
+        }
+        for sub in subs {
             let name = sub.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-            if name.contains("savage") || name.contains("wind") {
-                if let Ok(entries) = std::fs::read_dir(&sub) {
-                    for sub2 in entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()) {
-                        if let Some(exe) = find_exe_in(&sub2) {
-                            return Some(exe);
-                        }
-                    }
+            if name.starts_with('.') || name.starts_with('$') || SKIP_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            let next = if names_the_game(&name) {
+                depth.max(4) - 1
+            } else if depth > 0 {
+                depth - 1
+            } else {
+                continue;
+            };
+            self.visit(&sub, next);
+        }
+    }
+}
+
+pub fn running_executable() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        crate::process::find_by_name(EXE_NAMES)
+            .into_iter()
+            .find(|p| p.is_file() && is_savage_wind_exe(p))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::fs::read_dir("/proc")
+            .ok()?
+            .flatten()
+            .filter_map(|e| std::fs::read_link(e.path().join("exe")).ok())
+            .find(|p| is_savage_wind_exe(p))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        None
+    }
+}
+
+fn steam_libraries() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        for var in ["ProgramFiles(x86)", "ProgramFiles"] {
+            if let Some(dir) = std::env::var_os(var) {
+                roots.push(PathBuf::from(dir).join("Steam"));
+            }
+        }
+    } else if let Some(home) = dirs2::home_dir() {
+        roots.push(home.join(".steam/steam"));
+        roots.push(home.join(".local/share/Steam"));
+        roots.push(home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"));
+        roots.push(home.join("Library/Application Support/Steam"));
+    }
+    let mut libraries: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        let Ok(text) = std::fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")) else { continue };
+        libraries.push(root.join("steamapps").join("common"));
+        for line in text.lines() {
+            let mut parts = line.split('"').filter(|p| !p.trim().is_empty());
+            if parts.next().map(str::trim) == Some("path")
+                && let Some(path) = parts.next()
+            {
+                let library = PathBuf::from(path.replace("\\\\", "\\")).join("steamapps").join("common");
+                if !libraries.contains(&library) {
+                    libraries.push(library);
                 }
             }
         }
     }
-    None
+    libraries
+}
+
+#[cfg(windows)]
+fn local_drives() -> Vec<PathBuf> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    (b'A'..=b'Z')
+        .map(|letter| format!("{}:\\", letter as char))
+        .filter(|root| {
+            let wide: Vec<u16> = root.encode_utf16().chain(Some(0)).collect();
+            let kind = unsafe { GetDriveTypeW(wide.as_ptr()) };
+            kind == 2 || kind == 3
+        })
+        .map(PathBuf::from)
+        .collect()
+}
+
+fn search_roots() -> Vec<(PathBuf, usize)> {
+    let mut roots: Vec<(PathBuf, usize)> = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        if let Some(parent) = dir.parent() {
+            roots.push((parent.to_path_buf(), 2));
+        }
+        roots.push((dir, 1));
+    }
+    for library in steam_libraries() {
+        roots.push((library, 2));
+    }
+    for dir in [dirs2::download_dir(), dirs2::desktop_dir(), dirs2::document_dir()].into_iter().flatten() {
+        roots.push((dir, 2));
+    }
+    if let Some(home) = dirs2::home_dir() {
+        roots.push((home.join("Games"), 3));
+        roots.push((home.join("Applications"), 2));
+        roots.push((home, 1));
+    }
+    #[cfg(windows)]
+    {
+        for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(dir) = std::env::var_os(var) {
+                roots.push((PathBuf::from(dir), 2));
+            }
+        }
+        if let Some(dir) = dirs2::data_local_dir() {
+            roots.push((dir.join("Programs"), 2));
+        }
+        for drive in local_drives() {
+            roots.push((drive.join("Games"), 3));
+            roots.push((drive, 2));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    roots.push((PathBuf::from("/Applications"), 1));
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        roots.push((PathBuf::from("/opt"), 2));
+        roots.push((PathBuf::from("/run/media"), 3));
+        roots.push((PathBuf::from("/media"), 3));
+        roots.push((PathBuf::from("/mnt"), 3));
+    }
+    roots
+}
+
+fn rank(exe: &Path) -> (bool, std::time::SystemTime) {
+    let ready = exe.parent().is_some_and(|dir| dir.join("extracted").is_dir());
+    let modified = std::fs::metadata(exe).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+    (ready, modified)
+}
+
+pub fn detect_executable() -> Option<PathBuf> {
+    if let Some(exe) = running_executable() {
+        return Some(exe);
+    }
+    let mut search = Search {
+        seen: Default::default(),
+        found: Vec::new(),
+        budget: 20_000,
+    };
+    for (root, depth) in search_roots() {
+        search.visit(&root, depth);
+        if search.found.iter().any(|exe| rank(exe).0) {
+            break;
+        }
+    }
+    log::debug!("Savage Wind candidates: {:?}", search.found);
+    search.found.into_iter().max_by_key(|exe| rank(exe))
 }
 
 pub fn data_root(config: &SavageWindSettings) -> Option<PathBuf> {
@@ -658,6 +806,160 @@ fn walk_files(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
             Err(_) => {}
         }
     }
+}
+
+// Sizes for the ResourceSizeTable measured from the files as they're deployed, so converted and rebuilt files get
+// enough room in the game's resource heaps (SWMM 0.2.x, by fud).
+#[derive(Clone, Copy)]
+enum RstbRule {
+    Over(u32),
+    Line(f64, u32),
+    Scale(f64),
+}
+
+const RSTB_BASE: u32 = 448;
+
+const RSTB_RULES: &[(&str, RstbRule)] = &[
+    ("Tex.bfres", RstbRule::Over(8192)),
+    ("bitemico", RstbRule::Over(8192)),
+    ("bmaptex", RstbRule::Over(8192)),
+    ("bstftex", RstbRule::Over(8192)),
+    ("breviewtex", RstbRule::Over(8192)),
+    ("bmapopen", RstbRule::Over(8192)),
+    ("jpg", RstbRule::Over(8192)),
+    ("bfarc", RstbRule::Over(8192)),
+    ("blarc", RstbRule::Over(4096)),
+    ("esetlist", RstbRule::Over(16736)),
+    ("genvb", RstbRule::Over(6624)),
+    ("hktmrb", RstbRule::Over(1344)),
+    ("bars", RstbRule::Over(840)),
+    ("bactorpack", RstbRule::Over(576)),
+    ("beventpack", RstbRule::Over(512)),
+    ("stats", RstbRule::Over(512)),
+    ("sarc", RstbRule::Over(552)),
+    ("byml", RstbRule::Over(456)),
+    ("bxml", RstbRule::Over(2424)),
+    ("baischedule", RstbRule::Over(1088)),
+    ("bumii", RstbRule::Over(1088)),
+    ("bdemo", RstbRule::Over(3232)),
+    ("bawareness", RstbRule::Over(3264)),
+    ("blod", RstbRule::Over(1344)),
+    ("brgconfig", RstbRule::Over(17504)),
+    ("brgcon", RstbRule::Over(7096)),
+    ("mubin", RstbRule::Over(9696)),
+    ("baniminfo", RstbRule::Over(1160)),
+    ("hkcl", RstbRule::Line(2.113, 0)),
+    ("brgbw", RstbRule::Line(5.472, 1088)),
+    ("batcl", RstbRule::Line(4.343, 1440)),
+    ("batcllist", RstbRule::Line(3.52, 1408)),
+    ("bbonectrl", RstbRule::Line(4.33, 2656)),
+    ("bcamanim", RstbRule::Line(1.311, 9024)),
+    ("brgconfiglist", RstbRule::Line(3.359, 2360)),
+    ("bmscdef", RstbRule::Line(4.606, 0)),
+    ("bdmgparam", RstbRule::Line(5.628, 0)),
+    ("bassetting", RstbRule::Line(5.93, 0)),
+    ("bfres", RstbRule::Scale(1.04)),
+    ("bas", RstbRule::Scale(1.012)),
+    ("hknm2", RstbRule::Scale(1.015)),
+];
+
+fn rstb_kind(name: &str) -> &str {
+    let file = name.rsplit('/').next().unwrap_or(name);
+    if file.contains(".Tex") && (file.ends_with("bfres")) {
+        return "Tex.bfres";
+    }
+    let ext = file.rsplit('.').next().unwrap_or("");
+    match ext.strip_prefix('s') {
+        Some(rest) if ext != "sarc" && ext != "stats" && ext != "stera" => rest,
+        _ => ext,
+    }
+}
+
+pub fn rstb_estimate(data: &[u8], name: &str) -> Option<u32> {
+    let size = if data.len() >= 8 && data.starts_with(b"Yaz0") {
+        u32::from_be_bytes([data[4], data[5], data[6], data[7]]) as u64
+    } else {
+        data.len() as u64
+    };
+    let rounded = (size + 31) & !31;
+    let parsed = rstb::calc::estimate_from_slice_and_name(data, name, rstb::Endian::Little).map(u64::from);
+    let rule = RSTB_RULES.iter().find(|(k, _)| *k == rstb_kind(name)).map(|(_, r)| *r);
+    let ruled = match rule {
+        Some(RstbRule::Over(o)) => Some(rounded + o as u64),
+        Some(RstbRule::Line(a, b)) => Some((rounded as f64 * a).ceil() as u64 + b as u64),
+        Some(RstbRule::Scale(k)) => parsed.map(|p| (p as f64 * k).ceil() as u64),
+        None => None,
+    };
+    let floor = rounded + RSTB_BASE as u64;
+    let best = [parsed.map(|p| p + 32), ruled, Some(floor)].into_iter().flatten().max()?;
+    Some(((best + 31) & !31).min(u32::MAX as u64) as u32)
+}
+
+fn estimate_into(
+    name: &str,
+    data: &[u8],
+    prefix: &str,
+    wanted: &std::collections::HashSet<String>,
+    out: &mut std::collections::HashMap<String, u32>,
+) {
+    let decoded;
+    let data = if data.starts_with(b"Yaz0") {
+        match roead::yaz0::decompress(data) {
+            Ok(d) => {
+                decoded = d;
+                decoded.as_slice()
+            }
+            Err(_) => return,
+        }
+    } else {
+        data
+    };
+    let key = format!("{prefix}{name}");
+    if wanted.contains(&key)
+        && let Some(value) = rstb_estimate(data, name) {
+            let slot = out.entry(key).or_insert(0);
+            *slot = (*slot).max(value);
+        }
+    if data.len() > 4 && &data[..4] == b"SARC"
+        && let Ok(sarc) = roead::sarc::Sarc::new(data) {
+            for file in sarc.files() {
+                if let Some(inner) = file.name {
+                    estimate_into(&rstb_name(inner), file.data, prefix, wanted, out);
+                }
+            }
+        }
+}
+
+pub fn deployed_rstb_estimates(
+    roots: &[(PathBuf, &str)],
+    wanted: &std::collections::HashSet<String>,
+) -> std::collections::HashMap<String, u32> {
+    use rayon::prelude::*;
+    let mut files = Vec::new();
+    for (root, prefix) in roots {
+        let mut found = Vec::new();
+        walk_files(root, root, &mut found);
+        files.extend(found.into_iter().map(|(rel, _)| (root.clone(), *prefix, rel)));
+    }
+    files
+        .par_iter()
+        .filter(|(_, prefix, rel)| {
+            let name = format!("{prefix}{}", rstb_name(rel));
+            wanted.contains(&name) || matches!(rstb_kind(rel), "pack" | "bactorpack" | "beventpack" | "sarc" | "bmodelsh" | "blarc" | "bfarc")
+        })
+        .fold(std::collections::HashMap::new, |mut out, (root, prefix, rel)| {
+            if let Ok(data) = std::fs::read(root.join(rel)) {
+                estimate_into(&rstb_name(rel), &data, prefix, wanted, &mut out);
+            }
+            out
+        })
+        .reduce(std::collections::HashMap::new, |mut a, b| {
+            for (k, v) in b {
+                let slot = a.entry(k).or_insert(0);
+                *slot = (*slot).max(v);
+            }
+            a
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

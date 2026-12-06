@@ -5631,6 +5631,7 @@ dependencies = [
  "egui_extras",
  "font-loader",
  "include-flate",
+ "memmap2",
  "rfd",
  "rustc-hash",
  "serde",

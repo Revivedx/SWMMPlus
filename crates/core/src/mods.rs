@@ -39,6 +39,12 @@ pub struct Mod {
     /// Savage Wind's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button_icons: Option<bool>,
+    /// The name and description the player gave the mod (SWMM 0.2.4 by fud). Shown instead of the mod's own; kept
+    /// when the mod is updated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_description: Option<String>,
 }
 
 impl std::fmt::Debug for Mod {
@@ -49,6 +55,8 @@ impl std::fmt::Debug for Mod {
             .field("enabled", &self.enabled)
             .field("path", &self.path)
             .field("hash", &self.hash)
+            .field("custom_name", &self.custom_name)
+            .field("custom_description", &self.custom_description)
             .finish()
     }
 }
@@ -76,7 +84,30 @@ impl Mod {
             path: reader.path,
             enabled: false,
             button_icons: None,
+            custom_name: None,
+            custom_description: None,
         }
+    }
+
+    pub fn display_name(&self) -> &str {
+        self.custom_name.as_deref().unwrap_or(self.meta.name.as_str())
+    }
+
+    pub fn display_description(&self) -> &str {
+        self.custom_description.as_deref().unwrap_or(self.meta.description.as_str())
+    }
+
+    /// An empty name, or the mod's own name or description, clears that custom detail.
+    pub fn set_custom_details(&mut self, name: &str, description: &str) {
+        let name = name.trim();
+        self.custom_name = (!name.is_empty() && name != self.meta.name.as_str()).then(|| name.into());
+        self.custom_description =
+            (description.trim() != self.meta.description.trim()).then(|| description.into());
+    }
+
+    fn keep_custom_details(&mut self, old: &Mod) {
+        self.custom_name = old.custom_name.clone();
+        self.custom_description = old.custom_description.clone();
     }
 
     pub fn manifest(&self) -> Result<Arc<Manifest>> {
@@ -302,40 +333,60 @@ impl Manager {
         self.dir.join(self.current_profile.as_str())
     }
 
+    /// A missing profile is made empty instead of panicking (SWMM 0.2.2, by fud).
+    fn profile_named(&self, name: &str) -> MappedRef<'_, String, Profile, Profile> {
+        loop {
+            if let Some(profile) = self.profiles.get(name) {
+                return profile.map(|f| f);
+            }
+            log::warn!("Profile {name} is missing, using an empty one");
+            self.profiles.entry(name.into()).or_default();
+        }
+    }
+
     #[inline(always)]
     pub fn profile(&self) -> MappedRef<'_, String, Profile, Profile> {
-        self.profiles
-            .get(self.current_profile.as_str())
-            .expect("Invalid profile")
-            .map(|f| f)
+        self.profile_named(self.current_profile.as_str())
     }
 
     #[inline(always)]
     pub fn get_profile(&self, profile: Option<&String>) -> MappedRef<'_, String, Profile, Profile> {
         let profile = profile.unwrap_or(&self.current_profile);
-        self.profiles
-            .get(profile.as_str())
-            .expect("Invalid profile")
-            .map(|f| f)
+        self.profile_named(profile.as_str())
     }
 
-    pub fn add_profile(&self, name: String) {
-        self.profiles.insert(
-            name.clone(),
-            serde_yaml::from_str(
-                &fs_err::read_to_string(
-                        self.settings
-                        .upgrade()
-                        .expect("Settings is GONE!")
-                        .read()
-                        .profiles_dir()
-                        .join(name.to_string())
-                        .join("profile.yml")
-                    )
-                    .expect("Lost profile we just created?")
-            )
-            .expect("Copied profile contains errors?")
-        );
+    pub fn add_profile(&self, name: String) -> Result<()> {
+        let path = self.dir.join(name.as_str()).join("profile.yml");
+        let text = fs_err::read_to_string(&path).context("Couldn't read the copied profile")?;
+        let profile = serde_yaml::from_str(&text).context("The copied profile has errors")?;
+        self.profiles.insert(name, profile);
+        Ok(())
+    }
+
+    /// Renames a profile's folder and the loaded profile with it, saving it first when it's the current one
+    /// (SWMM 0.2.x, by fud).
+    pub fn rename_profile(&mut self, old: &str, new: &str) -> Result<()> {
+        let new = new.trim();
+        if new.is_empty() || new == old {
+            return Ok(());
+        }
+        let (from, to) = (self.dir.join(old), self.dir.join(new));
+        let only_case_differs = old.eq_ignore_ascii_case(new);
+        if to.exists() && !only_case_differs {
+            anyhow_ext::bail!("A profile named {new} already exists");
+        }
+        if old == self.current_profile && from.is_dir() {
+            self.save().context("Couldn't save the profile before renaming it")?;
+        }
+        fs::rename(&from, &to).with_context(|| format!("Couldn't rename the profile {old}"))?;
+        if let Some((_, profile)) = self.profiles.remove(old) {
+            self.profiles.insert(new.into(), profile);
+        }
+        if self.current_profile == old {
+            self.current_profile = new.into();
+        }
+        log::info!("Renamed profile {old} to {new}");
+        Ok(())
     }
 
     pub fn current_profile(&self) -> &str {
@@ -357,8 +408,7 @@ impl Manager {
         if !self.dir.join(name).join("profile.yml").is_file() {
             anyhow_ext::bail!("The profile {name} doesn't exist");
         }
-        self.add_profile(name.into());
-        Ok(())
+        self.add_profile(name.into())
     }
 
     pub fn create_profile_if(&self, profile: &str) -> Result<()> {
@@ -373,6 +423,14 @@ impl Manager {
     }
 
     pub fn set_profile(&mut self, profile: &str) -> Result<()> {
+        // The profile being left is saved first, so switching back doesn't bring back an older copy of it (SWMM
+        // 0.2.2, by fud).
+        if self.current_profile != profile
+            && self.path().is_dir()
+            && self.profiles.contains_key(self.current_profile.as_str())
+        {
+            self.save().context("Couldn't save the current profile before switching")?;
+        }
         self.current_profile = profile.into();
         self.create_profile_if(profile)?;
         Ok(())
@@ -426,6 +484,16 @@ impl Manager {
         };
         self_.create_profile_if(&current_profile)?;
         Ok(self_)
+    }
+
+    /// Saves a profile by name, making its folder if it's new.
+    pub fn save_profile(&self, name: &str) -> Result<()> {
+        let dir = self.dir.join(name);
+        fs::create_dir_all(&dir)?;
+        let name: String = name.into();
+        fs::write(dir.join("profile.yml"), serde_yaml::to_string(self.get_profile(Some(&name)).deref())?)?;
+        log::info!("Saved profile {name}");
+        Ok(())
     }
 
     pub fn save(&self) -> Result<()> {
@@ -484,7 +552,7 @@ impl Manager {
 
     pub fn add(&self, mod_path: &Path, profile: Option<&String>) -> Result<Mod> {
         let mut old_version = None;
-        let mod_name = {
+        let (mod_name, new_hash) = {
             let peeker = ModReader::open_peek(mod_path, vec![])?;
             let name = peeker.meta.name.as_str();
             if let Some(mod_) =
@@ -501,7 +569,8 @@ impl Manager {
                     anyhow_ext::bail!("Mod \"{}\" already installed", peeker.meta.name);
                 }
             }
-            peeker.meta.name
+            let name = peeker.meta.name.clone();
+            (name, Some(Mod::from_reader(peeker).hash))
         };
         let san_opts: sfn::Options<Option<char>> = sfn::Options {
             url_safe: true,
@@ -509,14 +578,24 @@ impl Manager {
             ..Default::default()
         };
         let sanitized = sfn::sanitise_with_options(&mod_name, &san_opts);
-        let stored_path = self
-            .settings
-            .upgrade()
-            .expect("Settings is GONE!")
-            .read()
-            .mods_dir()
-            .join(sanitized + ".zip");
-        if stored_path.exists() && old_version.is_none() {
+        let mods_dir = self.settings.upgrade().context("Settings are unavailable")?.read().mods_dir();
+        let profile_name = profile.unwrap_or(&self.current_profile).to_string();
+        let mut stored_path = mods_dir.join(sanitized.clone() + ".zip");
+        // Another mod or another version is stored under the same name: it's overwritten only when it's the version
+        // being updated and no other profile uses it, otherwise this one gets a free name (SWMM 0.2.x, by fud).
+        if stored_path.exists() && meta_hash(&stored_path) != new_hash {
+            let can_overwrite = old_version.as_ref().is_some_and(|old| {
+                path_key(&old.path) == path_key(&stored_path) && !self.path_used_elsewhere(&stored_path, &profile_name)
+            });
+            if !can_overwrite {
+                stored_path = Self::free_stored_path(&mods_dir, &sanitized, new_hash);
+                log::info!(
+                    "Another version of {mod_name} is already stored, keeping this one as {}",
+                    stored_path.display()
+                );
+            }
+        }
+        if stored_path.exists() && meta_hash(&stored_path) == new_hash {
             log::debug!("Mod already stored, no need to store it");
         } else {
             stored_path.parent().map(fs::create_dir_all).transpose()?;
@@ -544,12 +623,38 @@ impl Manager {
         let reader = ModReader::open_peek(&stored_path, vec![])?;
         let mut mod_ = Mod::from_reader(reader);
         mod_.enabled = true;
+        if let Some(old_mod) = &old_version {
+            // The update keeps the old version's place in the load order, whether it was on, and the name the
+            // player gave it; the old file goes once no profile uses it (SWMM 0.2.x, by fud).
+            mod_.enabled = old_mod.enabled;
+            mod_.keep_custom_details(old_mod);
+        }
         let profile_data = self.get_profile(profile);
         profile_data.load_order_mut().push(mod_.hash);
         profile_data.mods_mut().insert(mod_.hash, mod_.clone());
         if let Some(old_mod) = old_version {
-            profile_data.load_order_mut().retain(|h| *h != old_mod.hash);
-            profile_data.mods_mut().remove(&old_mod.hash);
+            let mut order = profile_data.load_order_mut();
+            order.retain(|h| *h != mod_.hash);
+            if let Some(idx) = order.iter().position(|h| *h == old_mod.hash) {
+                order[idx] = mod_.hash;
+            } else {
+                order.push(mod_.hash);
+            }
+            drop(order);
+            if old_mod.hash != mod_.hash {
+                profile_data.mods_mut().remove(&old_mod.hash);
+            }
+            drop(profile_data);
+            if path_key(&old_mod.path) != path_key(&stored_path) && !self.path_used_elsewhere(&old_mod.path, "") {
+                let removed = if old_mod.path.is_dir() {
+                    util::remove_dir_all(&old_mod.path)
+                } else {
+                    fs::remove_file(&old_mod.path).map_err(Into::into)
+                };
+                if let Err(e) = removed {
+                    log::warn!("Couldn't remove the old version of {}: {e}", old_mod.meta.name);
+                }
+            }
             log::info!(
                 "Updated mod {} in profile {} to version {}",
                 mod_.meta.name,
@@ -565,6 +670,24 @@ impl Manager {
         }
         log::debug!("{:#?}", mod_);
         Ok(mod_)
+    }
+
+    fn path_used_elsewhere(&self, path: &Path, except: &str) -> bool {
+        let key = path_key(path);
+        self.profiles.iter().any(|p| {
+            p.key().as_str() != except && p.value().mods().values().any(|m| path_key(&m.path) == key)
+        })
+    }
+
+    fn free_stored_path(mods_dir: &Path, sanitized: &str, hash: Option<usize>) -> PathBuf {
+        let mut k = 2;
+        loop {
+            let candidate = mods_dir.join(format!("{sanitized}-{k}.zip"));
+            if !candidate.exists() || (hash.is_some() && meta_hash(&candidate) == hash) {
+                return candidate;
+            }
+            k += 1;
+        }
     }
 
     pub fn del(&self, mod_: impl LookupMod, profile: Option<&String>) -> Result<Arc<Manifest>> {
@@ -605,6 +728,7 @@ impl Manager {
             .remove(&old_hash)
             .expect("The old mod has to be in the profile");
         mod_.enabled = old_mod.enabled;
+        mod_.keep_custom_details(&old_mod);
         mod_.path = old_mod.path;
         profile_data.mods_mut().insert(mod_.hash, mod_.clone());
         let mut load_order = profile_data.load_order_mut();
@@ -670,6 +794,31 @@ impl Manager {
         }
     }
 
+    /// Sets the name and description the player gave a mod, in every profile that has it, and saves those
+    /// profiles (SWMM 0.2.4 by fud).
+    pub fn set_custom_details(&self, hash: usize, name: &str, description: &str) -> Result<Mod> {
+        let mut updated = None;
+        let mut changed = vec![];
+        for profile in self.profiles.iter() {
+            if let Some(mod_) = profile.value().mods_mut().get_mut(&hash) {
+                mod_.set_custom_details(name, description);
+                updated.get_or_insert_with(|| mod_.clone());
+                changed.push(profile.key().clone());
+            }
+        }
+        let updated = updated.context("The mod isn't installed")?;
+        for name in changed {
+            let dir = self.dir.join(name.as_str());
+            if !dir.is_dir() {
+                continue;
+            }
+            let text = serde_yaml::to_string(self.get_profile(Some(&name)).deref())?;
+            fs::write(dir.join("profile.yml"), text).with_context(|| format!("Couldn't save the profile {name}"))?;
+        }
+        log::info!("Set the details of {} (shown as {})", updated.meta.name, updated.display_name());
+        Ok(updated)
+    }
+
     pub fn set_order(&self, order: Vec<usize>) {
         *self.profile().load_order_mut() = order;
     }
@@ -678,6 +827,41 @@ impl Manager {
         self.profile().mods().get(&hash).cloned()
     }
 }
+
+fn path_key(path: &Path) -> String {
+    path.to_string_lossy().replace('/', "\\").to_lowercase().into()
+}
+
+fn meta_hash(path: &Path) -> Option<usize> {
+    ModReader::open_peek(path, vec![]).ok().map(|r| Mod::from_reader(r).hash)
+}
+
+/// The changes of a profile that weren't applied yet, kept in its folder (SWMM 0.2.2, by fud).
+pub fn load_unapplied(profiles_dir: &Path, profile: &str) -> Manifest {
+    let path = profiles_dir.join(profile).join(UNAPPLIED_FILE);
+    match fs::read_to_string(&path) {
+        Ok(text) => serde_yaml::from_str(&text).unwrap_or_else(|e| {
+            log::warn!("Couldn't read the unapplied changes of {profile}: {e}");
+            Manifest::default()
+        }),
+        Err(_) => Manifest::default(),
+    }
+}
+
+pub fn save_unapplied(profiles_dir: &Path, profile: &str, changes: &Manifest) -> Result<()> {
+    let dir = profiles_dir.join(profile);
+    let path = dir.join(UNAPPLIED_FILE);
+    if changes.is_empty() {
+        if path.exists() {
+            fs::remove_file(&path)?;
+        }
+    } else if dir.is_dir() {
+        fs::write(&path, serde_yaml::to_string(changes)?)?;
+    }
+    Ok(())
+}
+
+const UNAPPLIED_FILE: &str = "unapplied.yml";
 
 pub fn convert_gfx(
     core: &crate::core::Manager,

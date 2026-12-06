@@ -259,5 +259,10 @@
   "Browse_Compat_See": "호환성 페이지에서 보기",
   "Browse_TestCompat": "호환성 테스트",
   "Browse_TestCompat_Help": "이 파일을 받아 설치하지 않고 변환합니다. 받은 파일은 나중에 삭제됩니다.",
-  "Compat_NeedsGame": "먼저 Savage Wind와 게임 파일을 설정하세요. 호환성 테스트는 게임 파일을 사용해 모드를 변환합니다."
+  "Compat_NeedsGame": "먼저 Savage Wind와 게임 파일을 설정하세요. 호환성 테스트는 게임 파일을 사용해 모드를 변환합니다.",
+  "Mod_Enable_Selected": "선택 항목 활성화",
+  "Mod_Disable_Selected": "선택 항목 비활성화",
+  "Mod_Reinstall": "다시 설치",
+  "Mod_Select_All": "모두 선택",
+  "Mod_Uninstall_Confirmation_Many": "이 모드 {count}개를 제거하시겠습니까?"
 }

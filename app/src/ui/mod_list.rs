@@ -2,7 +2,7 @@ use std::{collections::HashMap, process::Command};
 
 use serde::{Deserialize, Serialize};
 use strfmt::Format;
-use swmm_core::mods::Mod;
+use swmm_core::{mods::Mod, origin::{self, Origin}};
 use swmm_i18n::string_ext::LocString;
 use uk_mod::ModCategory;
 use swmm_widgets::{
@@ -32,8 +32,10 @@ impl Default for ModListState {
 
 enum RowAction {
     CopyToProfile(smartstring::alias::String),
+    Edit,
     Update,
     Uninstall,
+    Reinstall,
     Toggle(bool),
     Move(usize),
 }
@@ -58,15 +60,23 @@ fn switch(ui: &mut Ui, rect: Rect, id: Id, on: bool) -> egui::Response {
     response
 }
 
+pub fn origin_color(origin: Origin) -> Color32 {
+    match origin {
+        Origin::WiiU => Color32::from_rgb(0x3f, 0xa9, 0xe0),
+        Origin::Switch => Color32::from_rgb(0xf0, 0x5a, 0x5f),
+    }
+}
+
 impl App {
     pub fn render_modlist(&mut self, ui: &mut Ui) {
         let palette = visuals::palette(ui);
+        let origins_dir = self.core.settings().platform_dir();
         let filter = self.mod_list_filter.to_lowercase();
         let rows: Vec<usize> = self
             .mods
             .iter()
             .enumerate()
-            .filter(|(_, m)| filter.is_empty() || m.meta.name.to_lowercase().contains(&filter))
+            .filter(|(_, m)| filter.is_empty() || m.display_name().to_lowercase().contains(&filter) || m.meta.name.to_lowercase().contains(&filter))
             .map(|(i, _)| i)
             .collect();
         if rows.is_empty() {
@@ -142,16 +152,37 @@ impl App {
                                 + 24.0
                         })
                         .unwrap_or(0.0);
+                    // Wii U or Switch, beside the category (SWMM 0.2.x, by fud).
+                    let origin = origin::of(&origins_dir, &mod_);
+                    let origin_text = origin.label();
+                    let origin_width = ui
+                        .fonts(|f| f.layout_no_wrap(origin_text.to_string(), FontId::proportional(11.5), palette.muted))
+                        .size()
+                        .x
+                        + 20.0;
+                    let chips_width = category_width + origin_width;
                     let text_left = toggle_rect.right() + 14.0;
                     // A mod another one lower in the list overrides gets a mark (SWMM 0.2, by fud).
                     let warn_width = if overridden.contains(&mod_.hash()) { 22.0 } else { 0.0 };
                     let text_rect = Rect::from_min_max(
                         pos2(text_left, rect.top()),
-                        pos2((rect.right() - 12.0 - category_width - warn_width).max(text_left + 40.0), rect.bottom()),
+                        pos2((rect.right() - 12.0 - chips_width - warn_width).max(text_left + 40.0), rect.bottom()),
+                    );
+                    let origin_chip = Rect::from_min_max(
+                        pos2(rect.right() - 12.0 - chips_width + 6.0, rect.center().y - 10.0),
+                        pos2(rect.right() - 12.0 - category_width, rect.center().y + 10.0),
+                    );
+                    painter.rect_filled(origin_chip, Rounding::same(10.0), palette.base);
+                    painter.text(
+                        origin_chip.center(),
+                        Align2::CENTER_CENTER,
+                        origin_text,
+                        FontId::proportional(11.5),
+                        origin_color(origin),
                     );
                     if warn_width > 0.0 {
                         let spot = Rect::from_center_size(
-                            pos2(rect.right() - 12.0 - category_width - 11.0, rect.center().y),
+                            pos2(rect.right() - 12.0 - chips_width - 11.0, rect.center().y),
                             vec2(18.0, 18.0),
                         );
                         painter.text(
@@ -168,7 +199,7 @@ impl App {
                     text_painter.text(
                         pos2(text_rect.left(), rect.center().y - 9.0),
                         Align2::LEFT_CENTER,
-                        mod_.meta.name.as_str(),
+                        mod_.display_name(),
                         FontId::proportional(14.0),
                         if mod_.enabled { palette.text } else { palette.muted },
                     );
@@ -193,8 +224,9 @@ impl App {
                     }
                     let toggled = switch(ui, toggle_rect, id.with("switch"), mod_.enabled).clicked();
                     let menu_mod = mod_.clone();
+                    let menu_count = if selected { self.selected.len().max(1) } else { 1 };
                     response.context_menu(|ui| {
-                        if let Some(action) = Self::render_mod_context_menu(&self.core, menu_mod, ui) {
+                        if let Some(action) = Self::render_mod_context_menu(&self.core, menu_mod, menu_count, ui) {
                             pending = Some((index, action));
                         }
                     });
@@ -268,6 +300,10 @@ impl App {
             return;
         }
         let (down, up, shift) = ui.input(|i| (i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowUp), i.modifiers.shift));
+        if ui.input(|i| i.modifiers.command && i.key_pressed(Key::A)) {
+            self.do_update(Message::SelectAll);
+            return;
+        }
         if down {
             if let Some(last) = self.mods.iter().rposition(|m| self.selected.contains(m)) {
                 let next = (last + 1).min(self.mods.len().saturating_sub(1));
@@ -291,18 +327,26 @@ impl App {
         match action {
             RowAction::CopyToProfile(profile) => self.do_update(Message::AddToProfile(profile)),
             RowAction::Update => self.do_update(Message::ModUpdate),
+            RowAction::Edit => self.do_update(Message::EditMod(mod_.clone())),
             RowAction::Uninstall => {
-                let message = "Mod_Uninstall_Confirmation".localize();
-                let vars = HashMap::from([("mod_name".to_string(), mod_.meta.name.to_string())]);
-                let prompt = message.format(&vars).unwrap_or_else(|_| message.to_string());
-                self.do_update(Message::Confirm(Message::UninstallMods(None).into(), prompt));
+                let count = if self.selected.contains(mod_) { self.selected.len() } else { 1 };
+                self.do_update(Message::Confirm(
+                    Message::UninstallMods(None).into(),
+                    uninstall_prompt(mod_.display_name(), count),
+                ));
             }
+            RowAction::Reinstall => self.do_update(Message::ReinstallMods(None)),
             RowAction::Toggle(state) => self.do_update(Message::ToggleMods(None, state)),
             RowAction::Move(dest) => self.do_update(Message::MoveSelected(dest)),
         }
     }
 
-    fn render_mod_context_menu(core: &swmm_core::core::Manager, mod_: Mod, ui: &mut Ui) -> Option<RowAction> {
+    fn render_mod_context_menu(
+        core: &swmm_core::core::Manager,
+        mod_: Mod,
+        count: usize,
+        ui: &mut Ui,
+    ) -> Option<RowAction> {
         let mut result = None;
         let item = |ui: &mut Ui, icon: Icon, text: std::borrow::Cow<'static, str>| -> bool {
             ui.spacing_mut().button_padding = vec2(10.0, 4.0);
@@ -313,12 +357,33 @@ impl App {
             }
             clicked
         };
-        let toggle_text = if mod_.enabled { "Mod_Disable" } else { "Mod_Enable" };
-        if item(ui, if mod_.enabled { Icon::Blank } else { Icon::Check }, toggle_text.localize()) {
-            result = Some(RowAction::Toggle(!mod_.enabled));
-        }
-        if item(ui, Icon::FileUpload, "Generic_Update".localize()) {
-            result = Some(RowAction::Update);
+        if count > 1 {
+            let label = |key: &'static str| -> std::borrow::Cow<'static, str> {
+                format!("{} ({count})", key.localize()).into()
+            };
+            if item(ui, Icon::Check, label("Mod_Enable_Selected")) {
+                result = Some(RowAction::Toggle(true));
+            }
+            if item(ui, Icon::Blank, label("Mod_Disable_Selected")) {
+                result = Some(RowAction::Toggle(false));
+            }
+            if item(ui, Icon::Refresh, label("Mod_Reinstall")) {
+                result = Some(RowAction::Reinstall);
+            }
+        } else {
+            let toggle_text = if mod_.enabled { "Mod_Disable" } else { "Mod_Enable" };
+            if item(ui, if mod_.enabled { Icon::Blank } else { Icon::Check }, toggle_text.localize()) {
+                result = Some(RowAction::Toggle(!mod_.enabled));
+            }
+            if item(ui, Icon::Refresh, "Mod_Reinstall".localize()) {
+                result = Some(RowAction::Reinstall);
+            }
+            if item(ui, Icon::FileUpload, "Generic_Update".localize()) {
+                result = Some(RowAction::Update);
+            }
+            if item(ui, Icon::Pen, "SW_EditDetails".localize()) {
+                result = Some(RowAction::Edit);
+            }
         }
         if item(ui, Icon::FolderOpen, "Mod_View".localize()) {
             let folder = if mod_.path.is_dir() { mod_.path.clone() } else { mod_.path.parent().map(|p| p.to_path_buf()).unwrap_or_default() };
@@ -347,9 +412,25 @@ impl App {
             });
         }
         ui.separator();
-        if item(ui, Icon::Delete, "Mod_Uninstall".localize()) {
+        let uninstall = if count > 1 {
+            format!("{} ({count})", "Mod_Uninstall".localize()).into()
+        } else {
+            "Mod_Uninstall".localize()
+        };
+        if item(ui, Icon::Delete, uninstall) {
             result = Some(RowAction::Uninstall);
         }
         result
     }
+}
+
+pub fn uninstall_prompt(name: &str, count: usize) -> String {
+    let (key, var, value) = if count > 1 {
+        ("Mod_Uninstall_Confirmation_Many", "count", count.to_string())
+    } else {
+        ("Mod_Uninstall_Confirmation", "mod_name", name.to_string())
+    };
+    let message = key.localize();
+    let vars = HashMap::from([(var.to_string(), value)]);
+    message.format(&vars).unwrap_or_else(|_| message.to_string())
 }

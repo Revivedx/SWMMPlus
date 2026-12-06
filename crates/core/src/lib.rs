@@ -23,6 +23,7 @@ pub mod texts;
 pub mod stock;
 pub mod util;
 pub mod wiiu;
+pub mod process;
 pub mod savage_wind;
 
 // Wii U conversion, ported from SWMM 0.2.6 by fud (ustruct/SWMM).

@@ -259,5 +259,10 @@
   "Browse_Compat_See": "Bekijken op de compatibiliteitspagina",
   "Browse_TestCompat": "Compatibiliteit testen",
   "Browse_TestCompat_Help": "Downloadt dit bestand en zet het om zonder te installeren. De download wordt daarna verwijderd.",
-  "Compat_NeedsGame": "Stel eerst Savage Wind en de spelbestanden in. Een compatibiliteitstest zet de mod om met jouw spelbestanden."
+  "Compat_NeedsGame": "Stel eerst Savage Wind en de spelbestanden in. Een compatibiliteitstest zet de mod om met jouw spelbestanden.",
+  "Mod_Enable_Selected": "Selectie inschakelen",
+  "Mod_Disable_Selected": "Selectie uitschakelen",
+  "Mod_Reinstall": "Opnieuw installeren",
+  "Mod_Select_All": "Alles selecteren",
+  "Mod_Uninstall_Confirmation_Many": "Weet je zeker dat je deze {count} mods wilt verwijderen?"
 }

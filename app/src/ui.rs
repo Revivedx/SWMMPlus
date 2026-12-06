@@ -88,7 +88,9 @@ impl Sort {
                 Box::new(|(_, a): &(_, Mod), (_, b): &(_, Mod)| a.enabled.cmp(&b.enabled))
             }
             Sort::Name => {
-                Box::new(|(_, a): &(_, Mod), (_, b): &(_, Mod)| a.meta.name.cmp(&b.meta.name))
+                Box::new(|(_, a): &(_, Mod), (_, b): &(_, Mod)| {
+                    a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase())
+                })
             }
             Sort::Category => {
                 Box::new(|(_, a): &(_, Mod), (_, b): &(_, Mod)| {
@@ -128,6 +130,10 @@ pub enum Message {
     CloseChangelog,
     GameCrashed(Box<swmm_core::crash::CrashReport>),
     CloseCrash,
+    EditMod(Mod),
+    ReinstallMods(Option<Vec<Mod>>),
+    SelectAll,
+    SaveModDetails(usize, String, String),
     BackupSaves,
     RestoreSaves(PathBuf),
     SavesChanged(Option<String>),
@@ -245,6 +251,7 @@ pub struct App {
     focused: FocusedPane,
     error: Option<anyhow_ext::Error>,
     new_profile: Option<String>,
+    edit_mod: Option<dialogs::ModDetailsEdit>,
     install_link: Option<String>,
     confirm: Option<(Message, String)>,
     /// A mod that changes the button icons and hasn't been asked about yet, and what to do once it is (Apply...).
@@ -255,6 +262,8 @@ pub struct App {
     show_about: bool,
     show_licenses: bool,
     dirty: RwLock<HashMap<String, Manifest>>,
+    /// The unapplied changes last written to each profile's unapplied.yml (SWMM 0.2.2, by fud).
+    saved_dirty: RefCell<HashMap<String, Manifest>>,
     options_mod: Option<(Mod, bool)>,
     temp_settings: Settings,
     toasts: egui_notify::Toasts,
@@ -316,6 +325,15 @@ impl App {
             });
         }
         let temp_settings = core.settings().clone();
+        // Changes not applied yet survive switching profiles and restarting (SWMM 0.2.2, by fud).
+        let unapplied: HashMap<String, Manifest> = {
+            let settings = core.settings();
+            let dir = settings.profiles_dir();
+            settings
+                .profiles()
+                .map(|p| (p.as_str().into(), swmm_core::mods::load_unapplied(&dir, p.as_str())))
+                .collect()
+        };
         LOCALIZATION.write().update_language(&temp_settings.lang);
         Self {
             selected: mods.first().cloned().into_iter().collect(),
@@ -348,6 +366,7 @@ impl App {
             focused: FocusedPane::None,
             error: None,
             new_profile: None,
+            edit_mod: None,
             install_link: None,
             confirm: None,
             icon_choice: None,
@@ -355,15 +374,8 @@ impl App {
             show_about: false,
             show_licenses: false,
             busy: Cell::new(false),
-            dirty: {
-                let settings = core.settings();
-                RwLock::new(
-                    settings
-                        .profiles()
-                        .map(|p| (p.into(), Default::default()))
-                        .collect(),
-                )
-            },
+            dirty: RwLock::new(unapplied.clone()),
+            saved_dirty: RefCell::new(unapplied),
             options_mod: None,
             toasts: egui_notify::Toasts::new().with_anchor(egui_notify::Anchor::BottomRight),
             theme: ui_state.theme,
@@ -380,25 +392,46 @@ impl App {
     }
 
     #[inline(always)]
-    fn dirty(&self) -> MappedRwLockReadGuard<'_, uk_mod::Manifest> {
+    /// Frees cached images and memory once Savage Wind is running (SWMM 0.2.4, by fud).
+    fn release_memory(&self, ctx: &egui::Context) {
+        mod_info::release_previews();
+        self.browser.borrow_mut().release_images();
+        *self.conflicts.borrow_mut() = Default::default();
+        ctx.forget_all_images();
+        crate::release_allocator_memory();
+        log::info!("Freed cached images and memory while Savage Wind runs");
+    }
+
+    fn persist_dirty(&self) {
         let dirty = self.dirty.read();
-        RwLockReadGuard::map(dirty, |dirty| {
-            dirty
-                .get(self.core.mod_manager().profile().key().as_str())
-                .or_else(|| dirty.values().next())
-                .unwrap()
-        })
+        let mut saved = self.saved_dirty.borrow_mut();
+        let dir = self.core.settings().profiles_dir();
+        for (profile, changes) in dirty.iter() {
+            if saved.get(profile) == Some(changes) {
+                continue;
+            }
+            match swmm_core::mods::save_unapplied(&dir, profile, changes) {
+                Ok(()) => {
+                    saved.insert(profile.clone(), changes.clone());
+                }
+                Err(e) => log::warn!("Couldn't save the unapplied changes of {profile}: {e:?}"),
+            }
+        }
+    }
+
+    /// The current profile's unapplied changes; each profile keeps its own, never another's (SWMM 0.2.2, by fud).
+    fn dirty(&self) -> MappedRwLockReadGuard<'_, uk_mod::Manifest> {
+        static NO_CHANGES: std::sync::LazyLock<Manifest> = std::sync::LazyLock::new(Manifest::default);
+        let key = self.core.mod_manager().profile().key().to_string();
+        let dirty = self.dirty.read();
+        RwLockReadGuard::map(dirty, |dirty| dirty.get(key.as_str()).unwrap_or(&NO_CHANGES))
     }
 
     #[inline(always)]
     fn dirty_mut(&self) -> MappedRwLockWriteGuard<'_, uk_mod::Manifest> {
+        let key = self.core.mod_manager().profile().key().to_string();
         let dirty = self.dirty.write();
-        RwLockWriteGuard::map(dirty, |dirty| {
-            dirty.get_mut(self.core.mod_manager().profile().key().as_str())
-            .map(|m| unsafe { &mut *(m as *mut _) })
-            .or_else(|| dirty.values_mut().next())
-            .unwrap()
-        })
+        RwLockWriteGuard::map(dirty, |dirty| dirty.entry(key.as_str().into()).or_default())
     }
 
     #[inline(always)]
@@ -412,6 +445,7 @@ impl App {
             || self.show_about
             || self.show_licenses
             || self.new_profile.is_some()
+            || self.edit_mod.is_some()
             || self.install_link.is_some()
             || self.meta_input.is_open()
             || self.changelog.is_some()
@@ -497,11 +531,10 @@ impl App {
         self.displayed_mods
             .iter()
             .enumerate()
-            .filter(|(_, _mod)| _mod
-                .meta
-                .name
-                .to_lowercase()
-                .contains(&filter.to_lowercase())
+            .filter(|(_, _mod)| {
+                let filter = filter.to_lowercase();
+                _mod.display_name().to_lowercase().contains(&filter) || _mod.meta.name.to_lowercase().contains(&filter)
+            }
             )
             .collect::<Vec<_>>()
     }
@@ -510,6 +543,8 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &eframe::egui::Context, frame: &mut eframe::Frame) {
         self.handle_update(ctx, frame);
+        chrome::set_calm(jobs::game_running() || !ctx.input(|i| i.focused));
+        fit_small_screen(ctx);
         let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         let size = ctx.screen_rect().size();
         if minimized || size.x < 200.0 || size.y < 200.0 {
@@ -525,6 +560,7 @@ impl eframe::App for App {
         self.render_icon_choice(ctx);
         self.render_update(ctx);
         self.render_new_profile(ctx);
+        self.render_edit_mod(ctx);
         self.render_install_link(ctx);
         self.render_about(ctx);
         self.render_licenses(ctx);
@@ -575,6 +611,41 @@ fn shutdown(core: &Manager) {
     swmm_core::util::clear_temp();
 }
 
+const MIN_WINDOW: egui::Vec2 = egui::Vec2::new(900.0, 560.0);
+
+/// On a screen smaller than SWMM+'s smallest window (a Steam Deck, a scaled laptop) everything is zoomed out and the
+/// window moved and sized to fit it (SWMM 0.1.4, by fud).
+fn fit_small_screen(ctx: &egui::Context) {
+    let (monitor, inner) = ctx.input(|i| (i.viewport().monitor_size, i.viewport().inner_rect));
+    let Some(monitor) = monitor.filter(|m| m.x > 0.0 && m.y > 0.0) else { return };
+    let zoom = ctx.zoom_factor();
+    let base_id = egui::Id::new("swmm_base_zoom");
+    let pending_id = egui::Id::new("swmm_zoom_pending");
+    let base = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(base_id, || zoom.max(0.5)));
+    if ctx.data(|d| d.get_temp::<egui::Vec2>(pending_id)) == Some(monitor) {
+        return;
+    }
+    ctx.data_mut(|d| d.remove::<egui::Vec2>(pending_id));
+    let unzoomed = monitor * zoom;
+    let fit = (unzoomed.x / MIN_WINDOW.x).min(unzoomed.y / MIN_WINDOW.y);
+    let target = fit.clamp(0.5, base);
+    if (target - zoom).abs() > 0.01 {
+        ctx.set_zoom_factor(target);
+        ctx.data_mut(|d| d.insert_temp(pending_id, monitor));
+        ctx.request_repaint();
+        return;
+    }
+    let Some(inner) = inner else { return };
+    let id = egui::Id::new("swmm_fitted_monitor");
+    let fitted = ctx.data(|d| d.get_temp::<egui::Vec2>(id));
+    if fitted != Some(monitor) && (inner.width() > monitor.x + 1.0 || inner.height() > monitor.y + 1.0) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(MIN_WINDOW.min(monitor)));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(inner.size().min(monitor)));
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(0.0, 0.0)));
+        ctx.data_mut(|d| d.insert_temp(id, monitor));
+    }
+}
+
 pub fn main() -> Result<(), eframe::Error> {
     crate::logger::init();
     log::debug!("Logger initialized");
@@ -599,7 +670,7 @@ pub fn main() -> Result<(), eframe::Error> {
                 decorations: Some(false),
                 transparent: Some(!cfg!(windows)),
                 resizable: Some(true),
-                min_inner_size: Some(egui::Vec2::new(900.0, 560.0)),
+                min_inner_size: Some(MIN_WINDOW),
                 inner_size: Some(egui::Vec2::new(1180.0, 740.0)),
                 ..Default::default()
             },

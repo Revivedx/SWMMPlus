@@ -6,10 +6,12 @@
 //! line for each enabled mod, the one that wins first. Savage Wind copies the lines into `savagewind.log`, so a
 //! bug report says which mods were loaded.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::{Path, PathBuf}};
 
 use fs_err as fs;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
+use uk_content::prelude::Endian;
+use uk_mod::ModPlatform;
 
 use crate::mods::Mod;
 
@@ -40,6 +42,50 @@ fn read(dir: &Path) -> BTreeMap<String, String> {
     fs::read_to_string(dir.join(ORIGINS)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
+/// Whether a mod is a Wii U or a Switch mod, shown beside it (SWMM 0.2.x, by fud).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Origin {
+    WiiU,
+    Switch,
+}
+
+impl Origin {
+    pub fn label(self) -> &'static str {
+        match self {
+            Origin::WiiU => "Wii U",
+            Origin::Switch => "Switch",
+        }
+    }
+}
+
+/// `origins.json` as last read, so the list can ask every frame without reading the disk.
+static CACHE: RwLock<Option<(PathBuf, BTreeMap<String, String>)>> = RwLock::new(None);
+
+fn forget() {
+    *CACHE.write() = None;
+}
+
+/// Where a mod came from. `dir` is the folder the profiles are in.
+pub fn of(dir: &Path, mod_: &Mod) -> Origin {
+    if mod_.meta.platform == ModPlatform::Specific(Endian::Big) {
+        return Origin::WiiU;
+    }
+    let key = key(&mod_.meta.name, &mod_.meta.version);
+    if let Some((cached_dir, origins)) = CACHE.read().as_ref()
+        && cached_dir == dir
+    {
+        return origin_in(origins.get(&key));
+    }
+    let origins = read(dir);
+    let origin = origin_in(origins.get(&key));
+    *CACHE.write() = Some((dir.to_path_buf(), origins));
+    origin
+}
+
+fn origin_in(noted: Option<&String>) -> Origin {
+    if noted.is_some_and(|n| n.ends_with("Wii U")) { Origin::WiiU } else { Origin::Switch }
+}
+
 /// Notes what the mod just converted came as. `dir` is the folder the profiles are in.
 pub fn finish(dir: &Path, name: &str, version: &str) {
     let (kind, wii_u) = *SEEN.lock();
@@ -51,6 +97,7 @@ pub fn finish(dir: &Path, name: &str, version: &str) {
             log::warn!("Could not note where {name} came from: {e}");
         }
     }
+    forget();
 }
 
 /// Carries what a mod came as over to its new name and version, when its details are replaced after the
@@ -67,6 +114,7 @@ pub fn renamed(dir: &Path, old: (&str, &str), new: (&str, &str)) {
             log::warn!("Could not note where {} came from: {e}", new.0);
         }
     }
+    forget();
 }
 
 /// A mod's text with what would break the list taken out: one line, no line that starts as a note.

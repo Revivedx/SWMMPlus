@@ -179,6 +179,17 @@ pub fn progress_ring(ui: &mut Ui, size: f32, color: Color32) -> egui::Response {
     response
 }
 
+static CALM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// While SWMM+ isn't focused or Savage Wind runs, its idle animations stop (SWMM 0.2.4, by fud).
+pub fn set_calm(calm: bool) {
+    CALM.store(calm, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn calm() -> bool {
+    CALM.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn paint_ring(ui: &Ui, rect: Rect, color: Color32) {
     let time = ui.input(|i| i.time) as f32;
     ui.ctx().request_repaint();

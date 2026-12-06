@@ -101,9 +101,31 @@ impl App {
         if menu_item(ui, Icon::FileUpload, &"SW_Menu_UpdateMod".localize(), self.selected.len() == 1) {
             self.do_update(Message::ModUpdate);
         }
+        if menu_item(ui, Icon::Pen, &"SW_EditDetails".localize(), self.selected.len() == 1) {
+            if let Some(mod_) = self.selected.first() {
+                self.do_update(Message::EditMod(mod_.clone()));
+            }
+        }
+        ui.separator();
+        if menu_item(ui, Icon::ListCheck, &format!("{}  (Ctrl+A)", "Mod_Select_All".localize()), !self.mods.is_empty()) {
+            self.do_update(Message::SelectAll);
+        }
+        if menu_item(ui, Icon::Check, &"Mod_Enable_Selected".localize(), has_selection) {
+            self.do_update(Message::ToggleMods(None, true));
+        }
+        if menu_item(ui, Icon::Blank, &"Mod_Disable_Selected".localize(), has_selection) {
+            self.do_update(Message::ToggleMods(None, false));
+        }
+        if menu_item(ui, Icon::Refresh, &"Mod_Reinstall".localize(), has_selection) {
+            self.do_update(Message::ReinstallMods(None));
+        }
         ui.separator();
         if menu_item(ui, Icon::Delete, &"SW_Menu_Uninstall".localize(), has_selection) {
-            self.do_update(Message::UninstallMods(None));
+            let name = self.selected.first().map(|m| m.display_name().to_string()).unwrap_or_default();
+            self.do_update(Message::Confirm(
+                Message::UninstallMods(None).into(),
+                super::mod_list::uninstall_prompt(&name, self.selected.len()),
+            ));
         }
     }
 

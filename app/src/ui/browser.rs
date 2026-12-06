@@ -761,6 +761,14 @@ fn format_count(count: u64) -> String {
 }
 
 impl BrowserState {
+    /// Drops the downloaded thumbnails while Savage Wind runs (SWMM 0.2.4, by fud).
+    pub fn release_images(&mut self) {
+        self.thumbnails.clear();
+        self.blurred.clear();
+        self.thumbnails.shrink_to_fit();
+        self.blurred.shrink_to_fit();
+    }
+
     fn reload(&mut self) {
         self.request += 1;
         let request = self.request;

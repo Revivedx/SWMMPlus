@@ -8,6 +8,25 @@ use mimalloc::MiMalloc;
 
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
+
+unsafe extern "C" {
+    fn mi_collect(force: bool);
+}
+
+/// Gives the memory SWMM+ freed back to the system, and on Windows trims its working set, while Savage Wind runs
+/// (SWMM 0.2.4, by fud).
+pub fn release_allocator_memory() {
+    unsafe { mi_collect(true) };
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn SetProcessWorkingSetSize(process: *mut std::ffi::c_void, min: usize, max: usize) -> i32;
+        }
+        unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
+    }
+}
 include!(concat!(env!("OUT_DIR"), "/build_info.rs"));
 mod cli;
 mod controllers;

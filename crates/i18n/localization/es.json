@@ -315,5 +315,16 @@
   "Browse_Compat_See": "Ver en la página de compatibilidad",
   "Browse_TestCompat": "Probar compatibilidad",
   "Browse_TestCompat_Help": "Descarga este archivo y lo convierte sin instalarlo. La descarga se borra después.",
-  "Compat_NeedsGame": "Configura primero Savage Wind y los archivos del juego. La prueba convierte el mod usando tus archivos del juego."
+  "Compat_NeedsGame": "Configura primero Savage Wind y los archivos del juego. La prueba convierte el mod usando tus archivos del juego.",
+  "Mod_Enable_Selected": "Activar seleccionados",
+  "Mod_Disable_Selected": "Desactivar seleccionados",
+  "Mod_Reinstall": "Reinstalar",
+  "Mod_Select_All": "Seleccionar todo",
+  "Mod_Uninstall_Confirmation_Many": "¿Seguro que quieres desinstalar estos {count} mods?",
+  "SW_EditDetails": "Renombrar o editar descripción…",
+  "SW_EditDetails_Short": "Editar",
+  "SW_EditDetails_Title": "Editar detalles del mod",
+  "SW_EditDetails_Hint": "Esto solo cambia cómo se ve el mod en SWMM+. Los archivos del mod no cambian, y al actualizar el mod se mantienen tus cambios.",
+  "SW_EditDetails_Originally": "Original:",
+  "SW_EditDetails_Reset": "Volver al nombre y la descripción del mod"
 }

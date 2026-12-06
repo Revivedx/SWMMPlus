@@ -10,6 +10,15 @@ impl App {
         _frame: &mut eframe::Frame,
     ) {
         if let Ok(msg) = self.channel.1.try_recv() {
+            self.handle_message(ctx, msg);
+            self.persist_dirty();
+        } else {
+            self.handle_drops(ctx);
+        }
+    }
+
+    fn handle_message(&mut self, ctx: &eframe::egui::Context, msg: Message) {
+        {
             match msg {
                 Message::Noop => self.busy.set(false),
                 Message::ResetMods(dirty) => {
@@ -167,50 +176,126 @@ impl App {
                     };
                 }
                 Message::NewProfile => self.new_profile = Some("".into()),
+                Message::SelectAll => {
+                    let filter = self.mod_list_filter.clone();
+                    let visible: Vec<Mod> = self.filtered_mods(&filter).into_iter().map(|(_, m)| m.clone()).collect();
+                    self.selected = visible;
+                    self.drag_index = None;
+                }
+                Message::ReinstallMods(mods) => {
+                    let mods = mods.unwrap_or_else(|| self.selected.clone());
+                    let changes = mods.iter().try_fold(Manifest::default(), |mut all, m| -> Result<Manifest> {
+                        all.extend(m.manifest()?.as_ref());
+                        Ok(all)
+                    });
+                    match changes {
+                        Ok(changes) if !changes.is_empty() => {
+                            log::info!("Reinstalling {} mod(s)", mods.len());
+                            self.dirty_mut().extend(&changes);
+                            self.do_update(Message::Apply);
+                        }
+                        Ok(_) => {}
+                        Err(e) => self.do_update(Message::Error(e)),
+                    }
+                }
+                Message::EditMod(mod_) => {
+                    self.edit_mod = Some(dialogs::ModDetailsEdit::new(&mod_));
+                }
+                Message::SaveModDetails(hash, name, description) => {
+                    match self.core.mod_manager().set_custom_details(hash, &name, &description) {
+                        Ok(updated) => {
+                            for list in [&mut self.mods, &mut self.selected] {
+                                for m in list.iter_mut().filter(|m| m.hash() == hash) {
+                                    m.custom_name = updated.custom_name.clone();
+                                    m.custom_description = updated.custom_description.clone();
+                                }
+                            }
+                            self.edit_mod = None;
+                            self.do_update(Message::RefreshModsDisplay);
+                        }
+                        Err(e) => self.do_update(Message::Error(e)),
+                    }
+                }
+                // Profile fixes from SWMM 0.2.x (by fud): no duplicate names, the active profile can't be deleted,
+                // duplicating saves first and renaming updates the loaded profile and the remembered one.
                 Message::AddProfile => {
                     if let Some(profile) = self.new_profile.take() {
-                        match self.core.change_profile(profile) {
-                            Ok(()) => self.do_update(Message::ResetMods(None)),
-                            Err(e) => self.do_update(Message::Error(e)),
-                        };
+                        let profile = profile.trim().to_string();
+                        let exists = self
+                            .core
+                            .settings()
+                            .profiles()
+                            .any(|p| p.as_str().eq_ignore_ascii_case(&profile));
+                        if exists {
+                            self.do_update(Message::Error(anyhow_ext::anyhow!(
+                                "A profile named {profile} already exists"
+                            )));
+                        } else if !profile.is_empty() {
+                            match self.core.change_profile(&profile) {
+                                Ok(()) => self.do_update(Message::ResetMods(None)),
+                                Err(e) => self.do_update(Message::Error(e)),
+                            };
+                        }
                     }
                 }
                 Message::DeleteProfile(profile) => {
+                    if profile == self.core.mod_manager().current_profile() {
+                        self.do_update(Message::Error(anyhow_ext::anyhow!(
+                            "The active profile can't be deleted. Switch to another profile first."
+                        )));
+                        return;
+                    }
+                    self.dirty.write().remove(profile.as_str());
+                    self.saved_dirty.borrow_mut().remove(profile.as_str());
                     self.do_task(move |core| {
                         let path = core.settings().profiles_dir().join(profile.as_str());
-                        fs::remove_dir_all(path)?;
+                        swmm_core::util::remove_dir_all(path)?;
+                        core.mod_manager().forget_profile(&profile);
                         Ok(Message::CleanProfile(profile))
                     })
                 }
                 Message::DuplicateProfile(profile) => {
                     self.do_task(move |core| {
                         let profiles_dir = core.settings().profiles_dir();
-                        let new_profile = format!("{profile}_copy");
+                        let new_profile =
+                            swmm_core::modpack::free_profile_name(&core, &format!("{profile} copy"));
+                        if core.mod_manager().current_profile() == profile {
+                            core.mod_manager().save()?;
+                        }
                         swmm_core::util::copy_dir(
-                            profiles_dir.join(profile),
+                            profiles_dir.join(&profile),
                             profiles_dir.join(&new_profile),
                         )?;
-                        core.mod_manager().add_profile(new_profile.into());
+                        core.mod_manager().add_profile(new_profile.into())?;
                         Ok(Message::ReloadProfiles)
                     });
                 }
                 Message::RenameProfile(profile, rename) => {
-                    self.do_task(move |core| {
-                        let profiles_dir = core.settings().profiles_dir();
-                        fs::rename(profiles_dir.join(&profile), profiles_dir.join(rename))?;
-                        Ok(Message::ReloadProfiles)
-                    })
+                    let rename = rename.trim().to_string();
+                    match self.core.rename_profile(&profile, &rename) {
+                        Ok(()) => {
+                            let mut dirty = self.dirty.write();
+                            if let Some(changes) = dirty.remove(profile.as_str()) {
+                                dirty.insert(rename.as_str().into(), changes);
+                            }
+                            drop(dirty);
+                            let mut saved = self.saved_dirty.borrow_mut();
+                            if let Some(changes) = saved.remove(profile.as_str()) {
+                                saved.insert(rename.as_str().into(), changes);
+                            }
+                            drop(saved);
+                            self.do_update(Message::ReloadProfiles);
+                        }
+                        Err(e) => self.do_update(Message::Error(e)),
+                    }
                 }
                 Message::CleanProfile(profile) => {
                     let mut state = self.profiles_state.borrow_mut();
                     let mods = state
                         .profiles
                         .get(profile.as_str())
-                        .unwrap()
-                        .mods()
-                        .iter()
-                        .map(|(h, m)| (*h, m.path.clone()))
-                        .collect::<HashMap<_,_>>();
+                        .map(|p| p.mods().iter().map(|(h, m)| (*h, m.path.clone())).collect::<HashMap<_, _>>())
+                        .unwrap_or_default();
                     state.reload(&self.core);
                     let assigned = state.all_assigned_mod_hashes();
                     mods.iter()
@@ -569,6 +654,7 @@ impl App {
                         toast
                     });
                     self.do_update(Message::ResetMods(None));
+                    self.release_memory(ctx);
                 }
                 Message::OpenConfiguration => {
                     let mods = self.mods.clone();
@@ -785,8 +871,6 @@ impl App {
                     });
                 }
             }
-        } else {
-            self.handle_drops(ctx);
         }
     }
 }

@@ -431,12 +431,21 @@ impl Manager {
         {
             let state_path = merged.join("savagewind-rstb-state");
             let state = crate::savage_wind::RawRstb::read(&state_path);
+            let (content_dir, dlc_dir) = uk_content::platform_prefixes(platform.into());
+            let wanted: std::collections::HashSet<std::string::String> =
+                updates.iter().map(|e| e.key().to_string()).collect();
+            let estimates = crate::savage_wind::deployed_rstb_estimates(
+                &[(merged.join(content_dir), ""), (merged.join(dlc_dir), "Aoc/0010/")],
+                &wanted,
+            );
+            log::info!("ResourceSizeTable: {} of {} files sized from their deployed data", estimates.len(), wanted.len());
             let (state, deployed) = crate::savage_wind::overlay_rstb(
                 state,
                 &vanilla,
                 romfs,
                 updates.into_iter().map(|(name, size)| {
                     let sizes = uk_mod::unpack::RSTB_SIZE_HINTS.get(&name).map(|s| *s);
+                    let size = estimates.get(name.as_str()).copied().or(size);
                     (name.to_string(), size, sizes)
                 }),
             );
