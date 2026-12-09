@@ -4,20 +4,24 @@ use anyhow_ext::{Context, Result, bail};
 
 const NONE: u32 = 0xffff_ffff;
 
-struct In<'a>(&'a [u8]);
+/// A table in the 32-bit layout: the Wii U's (big-endian) or the Switch's before 1.9.0 (little-endian).
+struct In<'a>(&'a [u8], bool);
 
 impl In<'_> {
     fn u32(&self, o: usize) -> Result<u32> {
-        Ok(u32::from_be_bytes(self.0.get(o..o + 4).context("the link table is cut short")?.try_into()?))
+        let b = self.0.get(o..o + 4).context("the link table is cut short")?.try_into()?;
+        Ok(if self.1 { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
     }
     fn u16(&self, o: usize) -> Result<u16> {
-        Ok(u16::from_be_bytes(self.0.get(o..o + 2).context("the link table is cut short")?.try_into()?))
+        let b = self.0.get(o..o + 2).context("the link table is cut short")?.try_into()?;
+        Ok(if self.1 { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
     }
     fn u8(&self, o: usize) -> Result<u8> {
         self.0.get(o).copied().context("the link table is cut short")
     }
     fn u64(&self, o: usize) -> Result<u64> {
-        Ok(u64::from_be_bytes(self.0.get(o..o + 8).context("the link table is cut short")?.try_into()?))
+        let b = self.0.get(o..o + 8).context("the link table is cut short")?.try_into()?;
+        Ok(if self.1 { u64::from_le_bytes(b) } else { u64::from_be_bytes(b) })
     }
 }
 
@@ -53,8 +57,28 @@ impl Out {
     }
 }
 
+/// A Wii U table (big-endian, 32-bit layout) in the layout of Savage Wind's game version.
 pub fn to_switch(raw: &[u8]) -> Result<Vec<u8>> {
-    let w = In(raw);
+    convert(raw, false)
+}
+
+/// Whether a little-endian table is in the layout the Switch game used before 1.9.0: offsets of 32 bits where
+/// 1.9.0 has 64. 1.9.0 reads such a table wrong and crashes while it starts.
+pub fn is_old_switch(raw: &[u8]) -> bool {
+    raw.len() > 0x48
+        && &raw[..4] == b"XLNK"
+        && matches!(le32(raw, 8), Ok(0x1c | 0x1e))
+        // 32-bit layout: the local property table's offset; 64-bit: the high half of the previous offset, always 0
+        && le32(raw, 0x1c).is_ok_and(|v| v != 0)
+}
+
+/// A Switch table from before 1.9.0 (the version mods are made on) in 1.9.0's layout.
+pub fn old_switch_to_new(raw: &[u8]) -> Result<Vec<u8>> {
+    convert(raw, true)
+}
+
+fn convert(raw: &[u8], little: bool) -> Result<Vec<u8>> {
+    let w = In(raw, little);
     if raw.get(..4) != Some(b"XLNK") {
         bail!("not a link table");
     }
@@ -957,4 +981,99 @@ pub fn merge(switch: &[u8], modded: &[u8], sound: bool) -> Result<(Vec<u8>, usiz
     o.put64(hdr_cond, cond_at as u64);
     o.put64(hdr_cond + 8, name_at as u64);
     Ok((o.0, copied))
+}
+
+/// The effect and sound link tables inside `Pack/Bootup.pack`, and whether each is the sound one.
+const BOOTUP_TABLES: [(&str, bool); 2] = [("ELink2/ELink2DB.sbelnk", false), ("SLink2/SLink2DB.sbslnk", true)];
+
+/// After the merge: a mod made on 1.6.0 that changes the effect or sound links carries the whole table in 1.6.0's
+/// layout (UKMM and BCML copy these tables whole). Savage Wind's 1.9.0 reads that layout wrong and crashes while it
+/// starts, and the old table also lacks what 1.9.0 added. Such a table becomes the game's own with the mod's new and
+/// changed users put in (as a Wii U mod's are). Returns the rewritten files for the resource size table, like
+/// `button_icons::restore_game_icons`.
+pub fn fix_old_tables(content: &std::path::Path, romfs: &std::path::Path) -> Vec<(String, bool, usize, usize)> {
+    let mut rewritten = Vec::new();
+    let (merged, game) = (content.join("Pack/Bootup.pack"), romfs.join("Pack/Bootup.pack"));
+    if !merged.is_file() || !game.is_file() {
+        return rewritten;
+    }
+    match fix_bootup(&merged, &game) {
+        Ok(files) => rewritten = files,
+        Err(e) => log::warn!("Couldn't bring old link tables in Pack/Bootup.pack to this version: {e:?}"),
+    }
+    rewritten
+}
+
+fn fix_bootup(merged: &std::path::Path, game: &std::path::Path) -> Result<Vec<(String, bool, usize, usize)>> {
+    use roead::{
+        sarc::{Sarc, SarcWriter},
+        yaz0::{compress, decompress_if},
+    };
+    let built = fs_err::read(merged)?;
+    let inner = decompress_if(&built);
+    let sarc = Sarc::new(inner.as_ref())?;
+    let mut fixed = Vec::new();
+    for (name, sound) in BOOTUP_TABLES {
+        let Some(data) = sarc.get_data(name) else { continue };
+        let table = decompress_if(data);
+        if !is_old_switch(&table) {
+            continue;
+        }
+        let stock = fs_err::read(game)?;
+        let stock = decompress_if(&stock);
+        let game_sarc = Sarc::new(stock.as_ref())?;
+        let theirs = game_sarc.get_data(name).map(|d| decompress_if(d).into_owned()).context("the game has no such table")?;
+        let out = match old_switch_to_new(&table).and_then(|new| merge(&theirs, &new, sound)) {
+            Ok((out, n)) => {
+                log::info!("{name}: a mod's table from before 1.9.0, put on the game's with its {n} new or changed users");
+                out
+            }
+            Err(e) => {
+                // The old table would crash the game: the game's own is better than that.
+                log::warn!("{name}: a mod's table from before 1.9.0 couldn't be merged, the game's kept: {e:#}");
+                theirs.clone()
+            }
+        };
+        fixed.push((name, out, theirs.len()));
+    }
+    if fixed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut writer = SarcWriter::from_sarc(&sarc);
+    let mut rewritten = Vec::new();
+    for (name, out, game_size) in fixed {
+        rewritten.push((name.to_string(), false, out.len(), game_size));
+        writer.files.insert(name.into(), compress(&out));
+    }
+    let data = writer.to_binary();
+    let data = if built.starts_with(b"Yaz0") { compress(data) } else { data };
+    fs_err::write(merged, data)?;
+    Ok(rewritten)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn header(version: u32, at_0x18: u64) -> Vec<u8> {
+        let mut b = vec![0u8; 0x60];
+        b[..4].copy_from_slice(b"XLNK");
+        b[8..12].copy_from_slice(&version.to_le_bytes());
+        b[0x18..0x20].copy_from_slice(&at_0x18.to_le_bytes());
+        b
+    }
+
+    #[test]
+    fn old_switch_layout() {
+        // 1.6.0: two 32-bit offsets where 1.9.0 has one 64-bit offset
+        assert!(is_old_switch(&header(0x1c, 0x0007_5b78_0007_5894)));
+        assert!(is_old_switch(&header(0x1e, 0x0003_aadc_0003_a388)));
+        // 1.9.0
+        assert!(!is_old_switch(&header(0x1c, 0x0007_53f8)));
+        // Wii U (big-endian version) and other files
+        let mut be = header(0, 0x0007_5b78_0007_5894);
+        be[8..12].copy_from_slice(&0x1cu32.to_be_bytes());
+        assert!(!is_old_switch(&be));
+        assert!(!is_old_switch(b"SARC"));
+    }
 }

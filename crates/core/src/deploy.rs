@@ -615,6 +615,11 @@ impl Manager {
             let restored =
                 crate::stock::restore_merged(&out_dir.join(content), &out_dir.join(aoc), game, None);
             let mut rewritten = restored.rewritten;
+            // Effect and sound link tables a mod made on 1.6.0 carries whole, in a layout 1.9.0 can't read (xlink.rs).
+            for table in crate::xlink::fix_old_tables(&out_dir.join(content), &game.romfs) {
+                rewritten.retain(|r| r.0 != table.0);
+                rewritten.push(table);
+            }
             // A mod's own button icons stay only when the player chose them (button_icons.rs).
             let mods: Vec<_> = mod_manager.read().mods().collect();
             if !crate::button_icons::keep_mod_icons(&mods) {
