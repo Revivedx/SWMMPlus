@@ -1,0 +1,194 @@
+//! Mods with code: the module for the console a mod brings in `exefs` (`subsdk1` to `subsdk9`, as exlaunch and Skyline
+//! plugins ship). The modules are kept inside the mod's package, and a deploy puts those of the enabled mods in the
+//! overlay's `savagewind-code/<number> <mod>/`, where Savage Wind finds them, translates them and loads them.
+
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
+
+use anyhow_ext::{Context, Result};
+use fs_err as fs;
+
+use crate::mods::Mod;
+
+pub const DIR: &str = "savagewind-code";
+
+/// Whether a file name is one of a mod's module. The game has a `subsdk0` of its own.
+fn is_module_name(name: &str) -> bool {
+    matches!(name.strip_prefix("subsdk").map(str::as_bytes), Some([b'1'..=b'9']))
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The modules in a mod's files, by name. None: it has none, or different ones for several versions with nothing that
+/// says which is for 1.9.0.
+pub fn find(files: &[PathBuf]) -> Option<Vec<(String, Vec<u8>)>> {
+    let mut sets: Vec<(String, Vec<(String, Vec<u8>)>)> = Vec::new();
+    for file in files {
+        let name = name_of(file).to_lowercase();
+        let Some(dir) = file.parent() else { continue };
+        if !is_module_name(&name) || !name_of(dir).eq_ignore_ascii_case("exefs") {
+            continue;
+        }
+        let Ok(data) = fs::read(file) else { continue };
+        if !data.starts_with(b"NSO0") {
+            continue;
+        }
+        let dir = dir.to_string_lossy().into_owned();
+        match sets.iter_mut().find(|(d, _)| *d == dir) {
+            Some((_, set)) => set.push((name, data)),
+            None => sets.push((dir, vec![(name, data)])),
+        }
+    }
+    for (_, set) in &mut sets {
+        set.sort();
+    }
+    // (the same mod laid out for the console and for emulators)
+    let mut unique: Vec<(String, Vec<(String, Vec<u8>)>)> = Vec::new();
+    for set in sets {
+        if !unique.iter().any(|u| u.1 == set.1) {
+            unique.push(set);
+        }
+    }
+    if unique.len() > 1 {
+        unique.retain(|(dir, _)| dir.contains("1.9.0") || dir.contains("190"));
+    }
+    (unique.len() == 1).then(|| unique.remove(0).1)
+}
+
+/// Puts the modules in a mod's package.
+pub fn add_to_package(package: &Path, modules: &[(String, Vec<u8>)]) -> Result<()> {
+    let file = fs::OpenOptions::new().read(true).write(true).open(package)?;
+    let mut zip = zip::ZipWriter::new_append(file).context("Mod package isn't a zip")?;
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, data) in modules {
+        zip.start_file(format!("{DIR}/{name}"), options)?;
+        zip.write_all(data)?;
+    }
+    zip.finish()?;
+    Ok(())
+}
+
+/// The modules in a mod's package.
+pub fn in_package(package: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut modules = Vec::new();
+    if package.is_dir() {
+        for n in 1..=9 {
+            let name = format!("subsdk{n}");
+            if let Ok(data) = fs::read(package.join(DIR).join(&name)) {
+                modules.push((name, data));
+            }
+        }
+        return modules;
+    }
+    let Some(mut zip) = std::fs::File::open(package).ok().and_then(|f| zip::ZipArchive::new(f).ok()) else {
+        return modules;
+    };
+    for n in 1..=9 {
+        let name = format!("subsdk{n}");
+        let Ok(mut file) = zip.by_name(&format!("{DIR}/{name}")) else { continue };
+        let mut data = Vec::new();
+        if file.read_to_end(&mut data).is_ok() {
+            modules.push((name, data));
+        }
+    }
+    modules
+}
+
+/// Puts the code of the enabled mods with the merged game files, and takes out what isn't enabled any more. `mods` are
+/// the profile's mods in load order, as SWMM+ numbers them.
+pub fn write(content: &Path, mods: &[Mod]) -> Result<()> {
+    let root = content.join(DIR);
+    let mut wanted: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    for (number, mod_) in mods.iter().enumerate().filter(|(_, m)| m.enabled) {
+        let modules = in_package(&mod_.path);
+        if modules.is_empty() {
+            continue;
+        }
+        log::info!("{} brings code for Savage Wind", mod_.meta.name);
+        let dir = root.join(folder_name(number + 1, &mod_.meta.name));
+        wanted.extend(modules.into_iter().map(|(name, data)| (dir.join(name), data)));
+    }
+    if root.is_dir() {
+        for file in crate::import::files_in(&root) {
+            if !wanted.iter().any(|(path, _)| *path == file) {
+                fs::remove_file(&file)?;
+            }
+        }
+    }
+    for (path, data) in &wanted {
+        if fs::read(path).is_ok_and(|old| old == *data) {
+            continue;
+        }
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        // (a new file, not the old one written over: the overlay's copy may be a hard link to it)
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
+        fs::write(path, data)?;
+    }
+    Ok(())
+}
+
+/// A folder name Savage Wind's log can show: plain characters only.
+fn folder_name(number: usize, name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_') { c } else { '_' })
+        .take(60)
+        .collect();
+    format!("{number:03} {}", name.trim()).trim_end().to_string()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn module(dir: &Path, rel: &str, data: &[u8]) -> PathBuf {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, data).unwrap();
+        path
+    }
+
+    #[test]
+    fn finds_a_mods_module() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = module(dir.path(), "Emulator/Navi/exefs/subsdk9", b"NSO0a");
+        let same = module(dir.path(), "atmosphere/contents/01007EF00011E000/exefs/subsdk9", b"NSO0a");
+        let game = module(dir.path(), "Emulator/Navi/exefs/subsdk0", b"NSO0b");
+        let other = module(dir.path(), "1.6.0/exefs/subsdk9", b"NSO0c");
+        let ours = module(dir.path(), "1.9.0/exefs/subsdk9", b"NSO0d");
+        let found = |files: &[&PathBuf]| find(&files.iter().map(|f| (*f).clone()).collect::<Vec<_>>());
+        assert_eq!(found(&[&a, &same, &game]), Some(vec![("subsdk9".into(), b"NSO0a".to_vec())]));
+        assert_eq!(found(&[&other, &ours]), Some(vec![("subsdk9".into(), b"NSO0d".to_vec())]));
+        assert_eq!(found(&[&a, &other]), None);
+        assert_eq!(found(&[&game]), None);
+    }
+
+    #[test]
+    fn a_package_keeps_its_module() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("mod.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&package).unwrap());
+        zip.start_file("meta.yml", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"name: Navi").unwrap();
+        zip.finish().unwrap();
+        let modules = vec![("subsdk9".to_string(), b"NSO0a".to_vec())];
+        add_to_package(&package, &modules).unwrap();
+        assert_eq!(in_package(&package), modules);
+        assert!(zip::ZipArchive::new(std::fs::File::open(&package).unwrap()).unwrap().by_name("meta.yml").is_ok());
+    }
+
+    #[test]
+    fn folder_names_are_plain() {
+        assert_eq!(folder_name(4, "Navi: Zelda's *fairy*"), "004 Navi_ Zelda_s _fairy_");
+    }
+}

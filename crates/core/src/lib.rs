@@ -2,6 +2,7 @@
 
 pub mod bnp;
 pub mod button_icons;
+pub mod code;
 pub mod compat;
 pub mod conflicts;
 pub mod core;

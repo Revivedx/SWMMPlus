@@ -161,6 +161,10 @@ fn read_mod(core: &Manager, path: &Path, meta: Option<Meta>) -> Result<Mod> {
 {}", "WiiU_Notice".localize(), notes.join("
 "))));
     }
+    // A mod with code of its own runs it on this PC.
+    if swmm_core::import::take_code() && mod_.is_ok() {
+        send_message(Message::Notice("Code_Notice".localize().to_string()));
+    }
     // And a mod with code patches Savage Wind can't run.
     if swmm_core::import::take_code_patches() && mod_.is_ok() {
         send_message(Message::Notice("CodePatches_Notice".localize().to_string()));

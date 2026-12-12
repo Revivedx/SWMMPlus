@@ -249,6 +249,7 @@ pub fn test_file(core: &crate::core::Manager, path: &Path) -> Test {
     let _ = crate::wiiu::take_notes();
     let rebased = crate::rebase::take_report().is_some();
     let _ = crate::import::take_code_patches();
+    let _ = crate::import::take_code();
     drop(scope);
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     for (_, reason) in &summary.skipped {

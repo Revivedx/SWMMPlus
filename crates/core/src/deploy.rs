@@ -310,6 +310,7 @@ impl Manager {
                 if let Some(mod_manager) = self.mod_manager.upgrade() {
                     let mods: Vec<mods::Mod> = mod_manager.read().all_mods().collect();
                     crate::origin::write_list(&src_content, &settings.platform_dir(), &profile, &mods);
+                    crate::code::write(&src_content, &mods).context("Failed to deploy the mods' code")?;
                 }
                 mirror_dir(&src_content, &dest_content, Some("aoc"), hard_link)
                     .context("Failed to update the overlay folder")?;

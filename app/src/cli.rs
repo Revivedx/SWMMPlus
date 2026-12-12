@@ -223,6 +223,9 @@ impl Runner {
         if swmm_core::rebase::take_report().is_some() {
             println!("This mod was made for another version of the game. SWMM+ brought it to yours on this PC: what the mod changes goes in as it is, and what only your version has stays.");
         }
+        if swmm_core::import::take_code() {
+            println!("This mod contains code. Savage Wind runs it on this PC with the same access as any other program, so only turn on mods from authors you trust.");
+        }
         if swmm_core::import::take_code_patches() {
             println!("This mod also has code patches (ExeFS, IPS or pchtxt). Savage Wind can't run them, so only its game files are installed, and anything that needs those patches won't work.");
         }

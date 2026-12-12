@@ -38,16 +38,26 @@ const SKIP_EXTS: &[&str] = &[
 /// Whether the mod converted last had code patches next to its game files (take_code_patches).
 static CODE_PATCHES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Whether the mod just converted had code patches (an `exefs` folder, `.ips` or `.pchtxt` files), which Savage
-/// Wind can't run: its game files are installed, the parts that need the patches won't work. Asking clears it.
+/// Whether the mod just converted had code patches (`.ips` or `.pchtxt` files, or an `exefs` folder without a module
+/// code.rs knows), which Savage Wind can't run: its game files are installed, the parts that need the patches won't work. Asking clears it.
 pub fn take_code_patches() -> bool {
     CODE_PATCHES.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether the mod converted last brings code Savage Wind runs (take_code).
+static CODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the mod just converted brings a module of its own (code.rs), which Savage Wind runs on this PC: the player
+/// is told once, when it is installed. Asking clears it.
+pub fn take_code() -> bool {
+    CODE.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
 pub fn convert_any(core: &crate::core::Manager, path: &Path, meta: Option<Meta>) -> Result<PathBuf> {
     log::info!("Looking for a mod in {}", path.display());
     crate::origin::start();
     CODE_PATCHES.store(false, std::sync::atomic::Ordering::Relaxed);
+    CODE.store(false, std::sync::atomic::Ordering::Relaxed);
     let packaged = convert_inner(core, path, meta, 0)?;
     note_origin(core, &packaged);
     Ok(packaged)
@@ -167,7 +177,11 @@ fn convert_inner(
     let staged = util::get_temp_folder().to_path_buf();
     let result = stage_romfs(core, &dir, &dirs, &files, &staged)?;
     let placed = result.count;
-    if placed == 0 {
+    let modules = crate::code::find(&files);
+    if placed == 0 && modules.is_some() {  // (a mod that is only code)
+        let (content, _) = platform_prefixes(core.settings().current_mode.into());
+        fs::create_dir_all(staged.join(content))?;
+    } else if placed == 0 {
         if let Some(reason) = unsupported_reason(&dirs, &files) {
             bail!(
                 "{} can't be used: {reason}",
@@ -184,7 +198,7 @@ fn convert_inner(
         );
     }
     log::info!("Staged {placed} game files from {}", dir.display());
-    if has_code_patches(&dirs, &files) {
+    if has_code_patches(&dirs, &files, modules.is_some()) {
         log::warn!(
             "{} also has code patches (ExeFS, IPS or pchtxt). Savage Wind can't run code made for the Switch, so \n             only its game files are installed. Anything that relies on those patches won't work.",
             path.file_name().and_then(|n| n.to_str()).unwrap_or_default()
@@ -226,9 +240,15 @@ fn convert_inner(
         .context("No game dump available. Choose savagewind.exe in Settings first.")?;
     let out = util::get_temp_folder().to_path_buf();
     let name = meta.name.clone();
-    ModPacker::new(&staged, &out, Some(meta), vec![dump])
+    let package = ModPacker::new(&staged, &out, Some(meta), vec![dump])
         .with_context(|| format!("Failed to package {name}"))?
-        .pack()
+        .pack()?;
+    if let Some(modules) = modules {
+        log::info!("{name} brings code: {}", modules.iter().map(|m| m.0.as_str()).collect::<Vec<_>>().join(", "));
+        crate::code::add_to_package(&package, &modules).context("Failed to package the mod's code")?;
+        CODE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    Ok(package)
 }
 
 fn find_meta(dirs: &[PathBuf]) -> Option<Meta> {
@@ -756,8 +776,8 @@ fn stage_loose_files(
     Ok(count)
 }
 
-fn has_code_patches(dirs: &[PathBuf], files: &[PathBuf]) -> bool {
-    dirs.iter().any(|d| name_of(d).eq_ignore_ascii_case("exefs"))
+fn has_code_patches(dirs: &[PathBuf], files: &[PathBuf], has_module: bool) -> bool {
+    (!has_module && dirs.iter().any(|d| name_of(d).eq_ignore_ascii_case("exefs")))
         || files.iter().any(|f| matches!(extension(f).as_str(), "ips" | "pchtxt"))
 }
 
@@ -927,12 +947,13 @@ mod code_patch_tests {
             PathBuf::from("Arabic_Hesham/romfs"),
         ];
         let files = vec![PathBuf::from("Arabic_Hesham/romfs/Font/Font_US.sbfarc")];
-        assert!(has_code_patches(&dirs, &files));
+        assert!(has_code_patches(&dirs, &files, false));
+        assert!(!has_code_patches(&dirs, &files, true), "a module Savage Wind runs");
 
         let ips = vec![PathBuf::from("mod/CD57B23FA4BBAD65803D9788C01821EE.IPS")];
-        assert!(has_code_patches(&[], &ips));
+        assert!(has_code_patches(&[], &ips, true));
 
         let romfs_only = vec![PathBuf::from("mod/romfs"), PathBuf::from("mod/romfs/Pack")];
-        assert!(!has_code_patches(&romfs_only, &files));
+        assert!(!has_code_patches(&romfs_only, &files, false));
     }
 }
