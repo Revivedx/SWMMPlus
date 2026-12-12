@@ -309,13 +309,14 @@ impl<'a> Iterator for ModIterator<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         let loads = self.profile.load_order();
         let mods = self.profile.mods();
-        if self.index < loads.len() {
-            let hash = loads[self.index];
+        // (the window lists the mods while another thread adds or removes one: a mod missing from either list is skipped)
+        while let Some(hash) = loads.get(self.index) {
             self.index += 1;
-            Some(mods[&hash].clone())
-        } else {
-            None
+            if let Some(mod_) = mods.get(hash) {
+                return Some(mod_.clone());
+            }
         }
+        None
     }
 }
 
@@ -693,6 +694,8 @@ impl Manager {
     pub fn del(&self, mod_: impl LookupMod, profile: Option<&String>) -> Result<Arc<Manifest>> {
         let hash = mod_.as_map_id();
         let profile_data = self.get_profile(profile);
+        // (out of the load order first, and even if its file can't be deleted below)
+        profile_data.load_order_mut().retain(|m| m != &hash);
         let mod_ = profile_data.mods_mut().remove(&hash);
         if let Some(mod_) = mod_ {
             let manifest = mod_.manifest()?;
@@ -708,7 +711,6 @@ impl Manager {
                     fs::remove_file(&mod_.path)?;
                 }
             }
-            profile_data.load_order_mut().retain(|m| m != &hash);
             log::info!(
                 "Deleted mod {} from profile {}",
                 mod_.meta.name,
@@ -987,4 +989,16 @@ fn san_test() {
         &san_opts,
     );
     dbg!(sanitized);
+}
+
+/// The window lists the mods each frame, also while another thread takes one out (#18).
+#[cfg(test)]
+#[test]
+fn iterate_while_a_mod_is_removed() {
+    let profiles: DashMap<String, Profile> = DashMap::new();
+    let profile = Profile::default();
+    profile.load_order_mut().extend([1, 2]);
+    profiles.insert("Default".into(), profile);
+    let profile = profiles.get("Default").expect("just added").map(|p| p);
+    assert_eq!(Profile::iter(profile).count(), 0);
 }
