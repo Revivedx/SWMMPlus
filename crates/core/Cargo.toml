@@ -19,6 +19,7 @@ lenient_semver = { workspace = true }
 log = { workspace = true }
 parking_lot = { workspace = true, features = ["serde"] }
 path-slash = { workspace = true }
+image = { version = "0.25.1", default-features = false, features = ["jpeg", "png", "webp"] }
 png = "0.18.1"
 rayon = { workspace = true }
 zstd = { workspace = true }

@@ -1,4 +1,5 @@
 mod actions;
+mod character;
 mod chrome;
 mod dialogs;
 mod frame;
@@ -244,6 +245,7 @@ pub struct App {
     meta_input: dialogs::MetaInputModal,
     page: Page,
     browser: RefCell<browser::BrowserState>,
+    character: RefCell<character::CharacterState>,
     luts: RefCell<luts::LutState>,
     conflicts: RefCell<conflicts::ConflictCache>,
     compat: RefCell<compat::CompatState>,
@@ -359,6 +361,7 @@ impl App {
             channel: (send, recv),
             page: Page::Home,
             browser: RefCell::new(browser::BrowserState::default()),
+            character: RefCell::new(character::CharacterState::default()),
             luts: RefCell::new(luts::LutState::default()),
             conflicts: Default::default(),
             compat: Default::default(),

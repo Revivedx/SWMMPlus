@@ -22,6 +22,9 @@
 - **Install anything.** Drop in a mod file or folder and SWMM takes care of the rest.
 - **Browse GameBanana** and install mods without leaving the app.
 - **Use many mods together.** Mods that change the same things are combined instead of overwriting each other.
+- **Character editor.** Make your own hero on the **Character** page and put them in the game in one click: hair,
+  face, eyes, eyebrows, skin, beards, glasses and body, with any colour, or your own hair model (`.glb`, `.gltf`,
+  `.obj`) and pictures. Play as another race, with body type A or B, or as one of the game's characters.
 - **Wii U mods too.** Models and their animations, textures, layouts, fonts, sounds, physics and effects made for
   the Wii U game are converted for Savage Wind when you install the mod.
 - **Mods with code.** Mods that bring a code module (`exefs/subsdk9`, such as Navi) install like any other, and
@@ -44,6 +47,19 @@
 2. Open it. SWMM+ finds Savage Wind automatically, or you can pick it in **Settings**.
 3. Add mods by dragging them onto the window or from the **Browse** page.
 4. Press **Play**.
+
+## Your own character
+
+Open the **Character** page. It shows your character in 3D while you change it.
+
+- **Race:** Hylian, Sheikah, Gerudo, Zora, Rito, Goron or Korok. All but Gorons and Koroks come in type A and type B.
+  Hylians, Sheikah and Gerudo can be made from scratch with the other tabs; in every race you can also be one of the
+  game's own characters, in their clothes or, except for Gorons and Koroks, in Link's armour.
+- **Put in the game** adds it to your profile as the mod "My character". **Take out of the game** brings Link back.
+  Your game files don't change.
+
+SWMM+ makes it from your own copy of the game, so don't share the finished mod: it holds the game's models. The saved
+character is a small file with only your choices. Height, movements and voice stay Link's.
 
 ## A sharper world map
 

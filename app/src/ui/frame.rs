@@ -19,6 +19,7 @@ pub enum Page {
     #[default]
     Home,
     Browse,
+    Character,
     Luts,
     Profiles,
     Compat,
@@ -26,12 +27,14 @@ pub enum Page {
 }
 
 impl Page {
-    pub const MAIN: [Page; 5] = [Page::Home, Page::Browse, Page::Luts, Page::Profiles, Page::Compat];
+    pub const MAIN: [Page; 6] =
+        [Page::Home, Page::Browse, Page::Character, Page::Luts, Page::Profiles, Page::Compat];
 
     pub fn icon(self) -> Icon {
         match self {
             Page::Home => Icon::Home,
             Page::Browse => Icon::Globe,
+            Page::Character => Icon::User,
             Page::Luts => Icon::Palette,
             Page::Profiles => Icon::People,
             Page::Compat => Icon::ListCheck,
@@ -43,6 +46,7 @@ impl Page {
         match self {
             Page::Home => "SW_Page_Home",
             Page::Browse => "SW_Page_Browse",
+            Page::Character => "SW_Page_Character",
             Page::Luts => "SW_Page_Luts",
             Page::Profiles => "SW_Page_Profiles",
             Page::Compat => "SW_Page_Compat",
@@ -446,6 +450,10 @@ impl App {
                     Page::Browse => {
                         page_header(ui, page);
                         self.render_browser(ui);
+                    }
+                    Page::Character => {
+                        page_header(ui, page);
+                        self.render_character(ui);
                     }
                     Page::Luts => {
                         page_header(ui, page);

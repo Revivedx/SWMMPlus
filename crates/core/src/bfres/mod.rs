@@ -1,5 +1,6 @@
 pub mod model;
 pub mod switch;
+pub mod switch_read;
 pub mod wiiu;
 
 pub const NEUTRAL_BLACK: &str = "SwmmNeutral_Black";
