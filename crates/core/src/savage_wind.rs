@@ -1073,6 +1073,22 @@ impl RawRstb {
         }
     }
 
+    /// Takes a name's entry out. Returns whether it had one.
+    pub fn remove(&mut self, name: &str) -> bool {
+        if let Some(i) = self.name_index(name) {
+            self.names.remove(i);
+            return true;
+        }
+        let crc = crc32(name.as_bytes());
+        match self.crc.binary_search_by_key(&crc, |(c, _)| *c) {
+            Ok(i) => {
+                self.crc.remove(i);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
     pub fn raise(&mut self, name: &str, value: u32) -> bool {
         if self.get(name).map(|v| v < value).unwrap_or(true) {
             self.set(name, value);
@@ -1148,6 +1164,28 @@ pub fn adjust_rstb(table: &mut RawRstb, vanilla: &RawRstb, romfs: &Path) -> usiz
     raised
 }
 
+/// Whether the game sizes this file from the file itself: its packs (Pack/Bootup.pack, Pack/TitleBG.pack...) have no
+/// ResourceSizeTable entry, and they load at any size without one. An entry written for a mod's pack stayed after the
+/// mod was turned off; when it was smaller than the game's own pack, the game couldn't load that pack any more and
+/// crashed while it started (read at 0x38) unless the mod was on again (#13, #14, #20).
+fn sized_from_file(name: &str, vanilla: &RawRstb) -> bool {
+    let rel = name.strip_prefix("Aoc/0010/").unwrap_or(name);
+    rel.starts_with("Pack/") && rel.ends_with(".pack") && vanilla.get(name).is_none()
+}
+
+/// Takes the entries of such packs out of a table an earlier version wrote.
+fn drop_pack_entries(state: &mut RawRstb, vanilla: &RawRstb, romfs: &Path) {
+    let mut names = vec!["Pack/AocMainField.pack".to_string()];
+    if let Ok(entries) = std::fs::read_dir(romfs.join("Pack")) {
+        names.extend(entries.filter_map(|e| e.ok()).map(|e| format!("Pack/{}", e.file_name().to_string_lossy())));
+    }
+    for name in names.iter().flat_map(|n| [n.clone(), format!("Aoc/0010/{n}")]) {
+        if sized_from_file(&name, vanilla) && state.remove(&name) {
+            log::info!("ResourceSizeTable: {name} has no entry again, as in the game");
+        }
+    }
+}
+
 pub fn overlay_rstb(
     state: Option<RawRstb>,
     vanilla: &RawRstb,
@@ -1155,8 +1193,12 @@ pub fn overlay_rstb(
     updates: impl IntoIterator<Item = (String, Option<u32>, Option<(u32, u32)>)>,
 ) -> (RawRstb, Option<RawRstb>) {
     let mut state = state.unwrap_or_else(|| vanilla.clone());
+    drop_pack_entries(&mut state, vanilla, romfs);
     let mut raised = 0usize;
     for (name, size, sizes) in updates {
+        if sized_from_file(&name, vanilla) {
+            continue;
+        }
 
         let scaled = match (vanilla.get(&name), sizes) {
             (Some(entry), Some((built, game))) if built > game && game > 0 => {
@@ -1274,6 +1316,33 @@ mod tests {
         assert!(deployed.is_none());
         let (_, deployed) = overlay_rstb(None, &t, Path::new("/nonexistent"), vec![("Actor/Pack/B.bactorpack".to_string(), Some(300), None)]);
         assert_eq!(deployed.unwrap().get("Actor/Pack/B.bactorpack"), Some(300));
+    }
+
+    #[test]
+    fn packs_get_no_entry() {
+        let romfs = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(romfs.path().join("Pack")).unwrap();
+        std::fs::write(romfs.path().join("Pack/TitleBG.pack"), b"pack").unwrap();
+        let mut game = RawRstb { crc: vec![], names: vec![] };
+        game.set("Model/Link.bfres", 100);
+        // What a mod's merge asks for: the pack keeps no entry, the model gets its own.
+        let updates = || vec![
+            ("Pack/TitleBG.pack".to_string(), Some(50), None),
+            ("Aoc/0010/Pack/AocMainField.pack".to_string(), Some(50), None),
+            ("Model/Link.bfres".to_string(), Some(300), None),
+        ];
+        let (state, deployed) = overlay_rstb(None, &game, romfs.path(), updates());
+        let deployed = deployed.unwrap();
+        assert_eq!(deployed.get("Pack/TitleBG.pack"), None);
+        assert_eq!(deployed.get("Aoc/0010/Pack/AocMainField.pack"), None);
+        assert_eq!(deployed.get("Model/Link.bfres"), Some(300));
+        assert_eq!(state.get("Pack/TitleBG.pack"), None);
+        // A table from an earlier version with a pack's entry left by a mod turned off since.
+        let mut old = game.clone();
+        old.set("Pack/TitleBG.pack", 50);
+        let (state, deployed) = overlay_rstb(Some(old), &game, romfs.path(), vec![]);
+        assert_eq!(state, game);
+        assert!(deployed.is_none());
     }
 
     #[test]

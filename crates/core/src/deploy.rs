@@ -34,6 +34,9 @@ use pending_log::PendingLog;
 
 /// In each profile's merged folder: which mods (and options and choices) it was merged from (ensure_merged).
 const MERGE_STATE_NAME: &str = "swmm-merge-state";
+/// First line of that file. Changed when folders merged by earlier versions have to be merged again: 2, their
+/// ResourceSizeTable could hold pack entries that crash the game once the mod is off (savage_wind.rs).
+const MERGE_VERSION: &str = "merge 2\n";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct OldPendingLog {
@@ -156,7 +159,7 @@ impl Manager {
             .mod_manager
             .upgrade()
             .context("YIKES, the mod manager system is gone")?;
-        let mut text = std::string::String::new();
+        let mut text = std::string::String::from(MERGE_VERSION);
         for m in mod_manager.read().mods() {
             let options: Vec<std::string::String> = m
                 .enabled_options
