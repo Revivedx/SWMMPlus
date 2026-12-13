@@ -47,7 +47,7 @@
 
 ## A sharper world map
 
-SWMM can make a mod with a sharper world map from your own game files: every map tile is cleaned with
+SWMM+ can make a mod with a sharper world map from your own game files: every map tile is cleaned with
 [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases) (the "ncnn Vulkan" download) and compressed again.
 
     swmm maphd <mod folder> --esrgan <realesrgan-ncnn-vulkan> [--scale 2]
