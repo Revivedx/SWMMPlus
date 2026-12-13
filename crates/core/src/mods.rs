@@ -441,10 +441,21 @@ impl Manager {
         log::info!("Initializing mod manager");
         let all_mods = glob::glob(
             &settings.read().mods_dir().join("*.zip").to_string_lossy()
-        )?.map(|p| {
-            let mod_ = Mod::from_reader(ModReader::open(p?, vec![])?);
-            Ok((mod_.meta.name.clone(), mod_))
-        }).collect::<Result<HashMap<String, Mod>>>()?;
+        )?.filter_map(|p| {
+            // A file that isn't one of our packages (a download put there by hand, a damaged one) is left out: it kept
+            // SWMM+ from opening at all (#21).
+            let path = p.inspect_err(|e| log::warn!("Could not read a file of the mods folder: {e}")).ok()?;
+            match ModReader::open(&path, vec![]) {
+                Ok(reader) => {
+                    let mod_ = Mod::from_reader(reader);
+                    Some((mod_.meta.name.clone(), mod_))
+                }
+                Err(e) => {
+                    log::warn!("{} is not a mod SWMM+ can read, leaving it out: {e:?}", path.display());
+                    None
+                }
+            }
+        }).collect::<HashMap<String, Mod>>();
         let current_profile = settings
             .read()
             .platform_config()

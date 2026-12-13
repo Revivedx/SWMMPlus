@@ -24,6 +24,8 @@
 - **Use many mods together.** Mods that change the same things are combined instead of overwriting each other.
 - **Wii U mods too.** Models and their animations, textures, layouts, fonts, sounds, physics and effects made for
   the Wii U game are converted for Savage Wind when you install the mod.
+- **Mods with code.** Mods that bring a code module (`exefs/subsdk9`, such as Navi) install like any other, and
+  Savage Wind builds their code on your PC. Needs Savage Wind newer than 0.7.1 (a Nightly build for now).
 - **Colour LUTs.** Browse the free LUTs of the [Free LUT Mega Vault](https://github.com/Hoggormino/free-lut-mega-vault)
   folder by folder, or add your own, preview them on Savage Wind screenshots and turn one on in the game in one click.
 - **Profiles** for different mod setups, with your own load order. Share one as a modpack file, or import one.
