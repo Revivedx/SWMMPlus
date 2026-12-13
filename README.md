@@ -40,8 +40,8 @@
 
 ## Getting started
 
-1. Install SWMM from the latest [release](../../releases/latest): run the one-line install command, use the `.msi` installer, or download the `.zip`.
-2. Open it. SWMM finds Savage Wind automatically, or you can pick it in **Settings**.
+1. Install SWMM+ from the latest [release](../../releases/latest): run the one-line install command, use the `.msi` installer, or download the `.zip`.
+2. Open it. SWMM+ finds Savage Wind automatically, or you can pick it in **Settings**.
 3. Add mods by dragging them onto the window or from the **Browse** page.
 4. Press **Play**.
 
@@ -67,11 +67,11 @@ shell. The flake comes from SWMM, where [Supersonic2510](https://github.com/Supe
 
 ## License and credits
 
-SWMM is free software under the [GNU General Public License v3.0](LICENSE).
+SWMM+ is free software under the [GNU General Public License v3.0](LICENSE).
 
-Built on [U-King Mod Manager](https://github.com/NiceneNerd/ukmm) by Caleb Smith and Ginger Chody. SWMM uses UKMM's
+Built on [U-King Mod Manager](https://github.com/NiceneNerd/ukmm) by Caleb Smith and Ginger Chody. SWMM+ uses UKMM's
 `uk-content`, `uk-mod`, `uk-reader` and `uk-util` crates directly, from the
-[`swmm` branch of a UKMM fork](https://github.com/ustruct/ukmm/tree/swmm), which adds a few fixes SWMM needs. Icons
+[`swmm` branch of a UKMM fork](https://github.com/ustruct/ukmm/tree/swmm), which adds a few fixes SWMM+ needs. Icons
 from
 [Font Awesome Free](https://fontawesome.com). Title font *The Wild Breath of Zelda* by Chequered Ink.
 
@@ -88,4 +88,4 @@ The colour LUTs come from the [Free LUT Mega Vault](https://github.com/Hoggormin
 Hoggormino. SWMM+ ships none of them: it downloads the one you pick, on your PC, from that repository. The preview
 pictures are our own screenshots of Savage Wind.
 
-SWMM is a fan project and isn't affiliated with Nintendo.
+SWMM+ is a fan project and isn't affiliated with Nintendo.
