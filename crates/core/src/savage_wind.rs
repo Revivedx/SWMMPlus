@@ -900,7 +900,8 @@ fn estimate_into(
     data: &[u8],
     prefix: &str,
     wanted: &std::collections::HashSet<String>,
-    out: &mut std::collections::HashMap<String, u32>,
+    rebuilt: bool,
+    out: &mut Deployed,
 ) {
     let decoded;
     let data = if data.starts_with(b"Yaz0") {
@@ -915,25 +916,40 @@ fn estimate_into(
         data
     };
     let key = format!("{prefix}{name}");
+    if !rebuilt {
+        out.kept.insert(crc32(key.as_bytes()));
+        out.kept.insert(crc32(name.as_bytes()));
+    }
     if wanted.contains(&key)
         && let Some(value) = rstb_estimate(data, name) {
-            let slot = out.entry(key).or_insert(0);
+            let slot = out.sizes.entry(key).or_insert(0);
             *slot = (*slot).max(value);
         }
     if data.len() > 4 && &data[..4] == b"SARC"
         && let Ok(sarc) = roead::sarc::Sarc::new(data) {
             for file in sarc.files() {
                 if let Some(inner) = file.name {
-                    estimate_into(&rstb_name(inner), file.data, prefix, wanted, out);
+                    estimate_into(&rstb_name(inner), file.data, prefix, wanted, rebuilt, out);
                 }
             }
         }
 }
 
+/// What the merged folder holds, for its ResourceSizeTable.
+#[derive(Default)]
+pub struct Deployed {
+    /// The wanted files' sizes, from their data.
+    pub sizes: std::collections::HashMap<String, u32>,
+    /// The table's hashes of every file this merge left as it was, also those inside packs, with and without the DLC's
+    /// prefix.
+    pub kept: std::collections::HashSet<u32>,
+}
+
 pub fn deployed_rstb_estimates(
     roots: &[(PathBuf, &str)],
     wanted: &std::collections::HashSet<String>,
-) -> std::collections::HashMap<String, u32> {
+    rebuilt: &std::collections::HashSet<String>,
+) -> Deployed {
     use rayon::prelude::*;
     let mut files = Vec::new();
     for (root, prefix) in roots {
@@ -941,25 +957,36 @@ pub fn deployed_rstb_estimates(
         walk_files(root, root, &mut found);
         files.extend(found.into_iter().map(|(rel, _)| (root.clone(), *prefix, rel)));
     }
-    files
+    let mut all = Deployed::default();
+    for (_, prefix, rel) in files.iter().filter(|(_, prefix, rel)| !rebuilt.contains(&format!("{prefix}{rel}"))) {
+        let name = rstb_name(rel);
+        all.kept.insert(crc32(format!("{prefix}{name}").as_bytes()));
+        all.kept.insert(crc32(name.as_bytes()));
+    }
+    let read = files
         .par_iter()
         .filter(|(_, prefix, rel)| {
             let name = format!("{prefix}{}", rstb_name(rel));
-            wanted.contains(&name) || matches!(rstb_kind(rel), "pack" | "bactorpack" | "beventpack" | "sarc" | "bmodelsh" | "blarc" | "bfarc")
+            wanted.contains(&name) || matches!(rstb_kind(rel), "pack" | "bactorpack" | "beventpack" | "sarc" | "bmodelsh" | "blarc" | "bfarc" | "genvb" | "bgenv" | "stera" | "stats" | "ssarc")
         })
-        .fold(std::collections::HashMap::new, |mut out, (root, prefix, rel)| {
+        .fold(Deployed::default, |mut out, (root, prefix, rel)| {
             if let Ok(data) = std::fs::read(root.join(rel)) {
-                estimate_into(&rstb_name(rel), &data, prefix, wanted, &mut out);
+                let again = rebuilt.contains(&format!("{prefix}{rel}"));
+                estimate_into(&rstb_name(rel), &data, prefix, wanted, again, &mut out);
             }
             out
         })
-        .reduce(std::collections::HashMap::new, |mut a, b| {
-            for (k, v) in b {
-                let slot = a.entry(k).or_insert(0);
+        .reduce(Deployed::default, |mut a, b| {
+            for (k, v) in b.sizes {
+                let slot = a.sizes.entry(k).or_insert(0);
                 *slot = (*slot).max(v);
             }
+            a.kept.extend(b.kept);
             a
-        })
+        });
+    all.sizes = read.sizes;
+    all.kept.extend(read.kept);
+    all
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1097,6 +1124,48 @@ impl RawRstb {
             false
         }
     }
+}
+
+/// Takes back to the game's own value every entry a mod raised but those of the files this merge left as they were
+/// (`kept`) and didn't change anywhere (`updated`: they get their new size next). The table is kept between partial
+/// merges and entries only ever
+/// went up: those of a mod turned off stayed, the game set that much memory aside for nothing, and with many mods it
+/// ran out and loaded forever until the profile was merged whole again (#26). Returns how many entries changed.
+pub fn forget_rstb(
+    state: &mut RawRstb,
+    vanilla: &RawRstb,
+    kept: &std::collections::HashSet<u32>,
+    updated: &std::collections::HashSet<String>,
+) -> usize {
+    let updated: std::collections::HashSet<u32> = updated.iter().map(|n| crc32(n.as_bytes())).collect();
+    let stale = |crc: u32| !kept.contains(&crc) || updated.contains(&crc);
+    let mut changed = 0;
+    let game: std::collections::HashMap<u32, u32> = vanilla.crc.iter().copied().collect();
+    state.crc.retain_mut(|(crc, size)| {
+        let own = game.get(crc).copied();
+        if own == Some(*size) || !stale(*crc) {
+            return true;
+        }
+        changed += 1;
+        match own {
+            Some(own) => {
+                *size = own;
+                true
+            }
+            None => false,
+        }
+    });
+    let game: std::collections::HashMap<[u8; 128], u32> = vanilla.names.iter().copied().collect();
+    for (name, size) in state.names.iter_mut() {
+        let len = name.iter().position(|&b| b == 0).unwrap_or(128);
+        if let Some(own) = game.get(name).copied().filter(|own| own != size)
+            && stale(crc32(&name[..len]))
+        {
+            *size = own;
+            changed += 1;
+        }
+    }
+    changed
 }
 
 pub fn game_rstb(romfs: &Path) -> Option<RawRstb> {
@@ -1316,6 +1385,27 @@ mod tests {
         assert!(deployed.is_none());
         let (_, deployed) = overlay_rstb(None, &t, Path::new("/nonexistent"), vec![("Actor/Pack/B.bactorpack".to_string(), Some(300), None)]);
         assert_eq!(deployed.unwrap().get("Actor/Pack/B.bactorpack"), Some(300));
+    }
+
+    #[test]
+    fn entries_of_mods_turned_off_go_back() {
+        let set = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<std::collections::HashSet<_>>();
+        let crcs = |names: &[&str]| names.iter().map(|n| crc32(n.as_bytes())).collect::<std::collections::HashSet<_>>();
+        let mut game = RawRstb { crc: vec![], names: vec![] };
+        for name in ["Model/Off.bfres", "Model/On.bfres", "Model/Again.bfres"] {
+            game.set(name, 100);
+        }
+        let mut state = game.clone();
+        for name in ["Model/Off.bfres", "Model/On.bfres", "Model/Again.bfres", "Model/New.bfres", "Model/NewOff.bfres"] {
+            state.set(name, 900);
+        }
+        let kept = crcs(&["Model/On.bfres", "Model/Again.bfres", "Model/New.bfres"]);
+        assert_eq!(forget_rstb(&mut state, &game, &kept, &set(&["Model/Again.bfres"])), 3);
+        assert_eq!(state.get("Model/Off.bfres"), Some(100));
+        assert_eq!(state.get("Model/On.bfres"), Some(900));
+        assert_eq!(state.get("Model/Again.bfres"), Some(100));
+        assert_eq!(state.get("Model/New.bfres"), Some(900));
+        assert_eq!(state.get("Model/NewOff.bfres"), None);
     }
 
     #[test]

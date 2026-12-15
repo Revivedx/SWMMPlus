@@ -36,7 +36,8 @@ use pending_log::PendingLog;
 const MERGE_STATE_NAME: &str = "swmm-merge-state";
 /// First line of that file. Changed when folders merged by earlier versions have to be merged again: 2, their
 /// ResourceSizeTable could hold pack entries that crash the game once the mod is off (savage_wind.rs).
-const MERGE_VERSION: &str = "merge 2\n";
+/// 3, it kept the raised entries of mods turned off (#26).
+const MERGE_VERSION: &str = "merge 3\n";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct OldPendingLog {
@@ -422,6 +423,7 @@ impl Manager {
         merged: &Path,
         platform: Platform,
         updates: DashMap<String, Option<u32>>,
+        rebuilt: std::collections::HashSet<std::string::String>,
         dump: &uk_reader::ResourceReader,
         game_romfs: Option<&Path>,
     ) -> Result<()> {
@@ -434,15 +436,21 @@ impl Manager {
             game_romfs.and_then(|romfs| crate::savage_wind::game_rstb(romfs).map(|v| (romfs, v)))
         {
             let state_path = merged.join("savagewind-rstb-state");
-            let state = crate::savage_wind::RawRstb::read(&state_path);
+            let mut state = crate::savage_wind::RawRstb::read(&state_path);
             let (content_dir, dlc_dir) = uk_content::platform_prefixes(platform.into());
             let wanted: std::collections::HashSet<std::string::String> =
                 updates.iter().map(|e| e.key().to_string()).collect();
-            let estimates = crate::savage_wind::deployed_rstb_estimates(
+            let deployed = crate::savage_wind::deployed_rstb_estimates(
                 &[(merged.join(content_dir), ""), (merged.join(dlc_dir), "Aoc/0010/")],
                 &wanted,
+                &rebuilt,
             );
+            let estimates = deployed.sizes;
             log::info!("ResourceSizeTable: {} of {} files sized from their deployed data", estimates.len(), wanted.len());
+            if let Some(state) = state.as_mut() {
+                let reset = crate::savage_wind::forget_rstb(state, &vanilla, &deployed.kept, &wanted);
+                log::info!("ResourceSizeTable: {reset} entries of changed mods taken back to the game's own");
+            }
             let (state, deployed) = crate::savage_wind::overlay_rstb(
                 state,
                 &vanilla,
@@ -543,6 +551,8 @@ impl Manager {
             log::info!("All changes applied successfully");
             return Ok(());
         }
+        // The files a partial merge makes again, named as in the ResourceSizeTable (apply_rstb).
+        let mut rebuilt: std::collections::HashSet<std::string::String> = Default::default();
         let unpacker = if let Some(mut manifest) = manifest {
             log::info!("Manifest provided, applying limited changes");
             let mut total_manifest = Manifest::default();
@@ -562,6 +572,8 @@ impl Manager {
                 settings.current_mode,
             )?;
             log::debug!("Change manifest: {:#?}", &manifest);
+            rebuilt.extend(manifest.content_files.iter().map(|f| f.to_string()));
+            rebuilt.extend(manifest.aoc_files.iter().map(|f| format!("Aoc/0010/{f}")));
             self.pending_log.write().extend_copies(&manifest)?;
             ModUnpacker::new(
                 dump.clone(),
@@ -657,6 +669,7 @@ impl Manager {
             &out_dir,
             settings.current_mode,
             rstb_updates,
+            rebuilt,
             &dump,
             game_romfs.as_deref(),
         )?;
