@@ -241,7 +241,6 @@
   "Browse_Compat_Failed": "Lässt sich nicht konvertieren",
   "Browse_Compat_LeftOut": "Ausgelassen:",
   "SW_Page_Compat": "Kompatibilität",
-  "Compat_Intro": "Wie Mods mit SWMM+ für Switch konvertiert werden. Ein Test konvertiert die Mod genau wie bei der Installation, installiert aber nichts. Nichts davon wurde im Spiel geprüft. Deine eigenen Testergebnisse bleiben auf diesem PC.",
   "Compat_Search": "Getestete Mods durchsuchen",
   "Compat_All": "Alle Ergebnisse",
   "Compat_TestFile": "Mod-Datei testen",

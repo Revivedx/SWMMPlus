@@ -14,7 +14,7 @@ use super::{
     game::{Game, PACK, PACKED},
     hair::{self, Part},
     image::Image,
-    look::{Extra, HairFrom, Look},
+    look::{self, Extra, HairFrom, Look},
     math::*,
     mesh::{self, Tris},
     race, ray, view,
@@ -366,7 +366,7 @@ impl Editor {
         for k in 0..m.shapes.len() {
             let name = m.materials[m.shapes[k].material as usize].name.clone();
             let head = of_head.contains(&name.as_str());
-            let face = |p: V3| add(face::morph(&s, sub(p, face::HEAD)), face::HEAD);
+            let face = |p: V3| on_head(&s, p);
             if head && s != Default::default() {
                 if name == "Mt_Earring" {
                     // Follows the ear without changing shape.
@@ -381,8 +381,8 @@ impl Editor {
                 } else {
                     deform(m, k, &rest, &face)?;
                 }
-            } else if !head && figure != Default::default() {
-                deform(m, k, &rest, &|p| race::figure(&figure, p))?;
+            } else if !head {
+                reshape(m, k, &rest, &figure, &s)?;
             }
         }
         Ok(file)
@@ -395,12 +395,11 @@ impl Editor {
         for m in &mut file.models {
             changed |= race::undress(m, body);
             let clothes = m.name.contains("_Upper") || m.name.contains("_Lower");
-            if clothes && body.model.is_none() && body.figure != Default::default() {
+            if clothes && body.model.is_none() {
                 let rest = mesh::rest(&m.skeleton);
                 for k in 0..m.shapes.len() {
-                    deform(m, k, &rest, &|p| race::figure(&body.figure, p))?;
+                    changed |= reshape(m, k, &rest, &body.figure, &made.look.shape)?;
                 }
-                changed = true;
             }
         }
         Ok(changed)
@@ -650,6 +649,26 @@ impl Editor {
         out.extend(files.into_iter().flatten());
         Ok(out)
     }
+}
+
+/// A point of Link's head, or of the neck under it, moved by the face's sliders.
+fn on_head(s: &look::Shape, p: V3) -> V3 {
+    add(face::morph(s, sub(p, face::HEAD)), face::HEAD)
+}
+
+/// Gives a piece of the body or of the clothes the body's figure. The neck's skin also follows the face, which it
+/// meets under the jaw: a gap shows there otherwise. False when there was nothing to change.
+fn reshape(m: &mut Model, shape: usize, rest: &[M34], figure: &look::Figure, shape_of_face: &look::Shape) -> Result<bool> {
+    let neck = m.materials[m.shapes[shape].material as usize].name == "Mt_Upper_Skin" && *shape_of_face != Default::default();
+    if !neck && *figure == Default::default() {
+        return Ok(false);
+    }
+    deform(m, shape, rest, &|p| {
+        let p = race::figure(figure, p);
+        // (only the neck: the arms and the chest are lower or further to the side)
+        if neck && p[1] > 1.40 && p[0].abs() < 0.1 { on_head(shape_of_face, p) } else { p }
+    })?;
+    Ok(true)
 }
 
 /// Moves the vertices of a shape of `m`, with the light they catch.

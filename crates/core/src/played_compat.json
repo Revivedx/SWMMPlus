@@ -1,0 +1,154 @@
+[
+ {
+  "id": 0,
+  "name": "HDPacks.com BotW v1.1 (Patched)",
+  "status": "full",
+  "left_out": 0,
+  "converted": 0,
+  "file": "HDPacks.com_BotW_v1.1 (Patched).rar",
+  "reason": "",
+  "date": "2026-12-14",
+  "wiiu": false,
+  "page": "https://www.hdpacks.com/downloads",
+  "played": {
+   "works": true,
+   "note": "Compat_Note_HD11"
+  }
+ },
+ {
+  "id": 478224,
+  "name": "HDPacks.com BotW v1.0",
+  "status": "full",
+  "left_out": 0,
+  "converted": 0,
+  "file": "HDPacks.com_botw_v1.0.rar",
+  "reason": "",
+  "date": "2026-12-14",
+  "wiiu": false,
+  "played": {
+   "works": true,
+   "note": "Compat_Note_HD10"
+  },
+  "page": "https://www.hdpacks.com/downloads"
+ },
+ {
+  "id": 743088,
+  "name": "Hey, Listen! Navi in BotW",
+  "status": "full",
+  "left_out": 0,
+  "converted": 0,
+  "file": "navi_botw_switch_v21_modmanager.zip",
+  "reason": "",
+  "date": "2026-12-12",
+  "wiiu": false,
+  "played": {
+   "works": true,
+   "note": "Compat_Note_Navi"
+  }
+ },
+ {
+  "id": 246723,
+  "name": "Linkle Mod for Switch",
+  "status": "full",
+  "left_out": 0,
+  "converted": 0,
+  "file": "linklemod_23ad4.bnp",
+  "reason": "",
+  "date": "2026-12-06",
+  "wiiu": false,
+  "played": {
+   "works": true,
+   "note": "Compat_Note_Linkle"
+  }
+ },
+ {
+  "id": 406768,
+  "name": "The Linkle Mod 3.0",
+  "status": "full",
+  "left_out": 0,
+  "converted": 597,
+  "file": "thelinklemod301.bnp",
+  "reason": "",
+  "date": "2026-12-06",
+  "wiiu": true,
+  "played": {
+   "works": true,
+   "note": "Compat_Note_Linkle"
+  }
+ },
+ {
+  "id": 373804,
+  "name": "Ultimate Xbox UI",
+  "status": "full",
+  "left_out": 0,
+  "converted": 2077,
+  "file": "ultimatexboxui_st__23a.zip",
+  "reason": "",
+  "date": "2026-12-06",
+  "wiiu": true,
+  "played": {
+   "works": true,
+   "note": "Compat_Note_Pads"
+  }
+ },
+ {
+  "id": 406620,
+  "name": "Ultimate PS5 UI",
+  "status": "full",
+  "left_out": 0,
+  "converted": 2080,
+  "file": "ultimateps5ui_st__13a.zip",
+  "reason": "",
+  "date": "2026-12-06",
+  "wiiu": true,
+  "played": {
+   "works": true,
+   "note": "Compat_Note_Pads"
+  }
+ },
+ {
+  "id": 331274,
+  "name": "BOTW HD Fonts",
+  "status": "full",
+  "left_out": 0,
+  "converted": 12,
+  "file": "hd_fonts_acns.bnp",
+  "reason": "",
+  "date": "2026-11-21",
+  "wiiu": true,
+  "played": {
+   "works": true,
+   "note": ""
+  }
+ },
+ {
+  "id": 33468,
+  "name": "HD Icons and Map",
+  "status": "full",
+  "left_out": 0,
+  "converted": 0,
+  "file": "hd_icons_a4aaf.bnp",
+  "reason": "",
+  "date": "2026-11-21",
+  "wiiu": true,
+  "played": {
+   "works": true,
+   "note": "Compat_Note_Icons"
+  }
+ },
+ {
+  "id": 701786,
+  "name": "Increased Inventory Slots + World Drop Limit",
+  "status": "full",
+  "left_out": 0,
+  "converted": 0,
+  "file": "multi_patch_-_recommended_be608.rar",
+  "reason": "",
+  "date": "2026-12-15",
+  "wiiu": false,
+  "played": {
+   "works": true,
+   "note": "Compat_Note_1000"
+  }
+ }
+]

@@ -1,6 +1,7 @@
 //! Mods with code: the module for the console a mod brings in `exefs` (`subsdk1` to `subsdk9`, as exlaunch and Skyline
 //! plugins ship). The modules are kept inside the mod's package, and a deploy puts those of the enabled mods in the
-//! overlay's `savagewind-code/<number> <mod>/`, where Savage Wind finds them, translates them and loads them.
+//! overlay's `savagewind-code/<number> <mod>/`, where Savage Wind finds them, translates them and loads them. A mod's
+//! patches to the game's own code (patches.rs) go beside them.
 
 use std::{
     io::{Read, Write},
@@ -23,9 +24,19 @@ fn name_of(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// The modules in a mod's files, by name. None: it has none, or different ones for several versions with nothing that
-/// says which is for 1.9.0.
+/// The code in a mod's files, by name: its modules and, as `patches.txt`, its patches for 1.9.0. None: it has none.
 pub fn find(files: &[PathBuf]) -> Option<Vec<(String, Vec<u8>)>> {
+    let patches = crate::patches::find(files);
+    let mut code = find_modules(files, &patches.files).unwrap_or_default();
+    if !patches.list.is_empty() {
+        code.push((crate::patches::FILE.into(), patches.list.into_bytes()));
+    }
+    (!code.is_empty()).then_some(code)
+}
+
+/// The modules in a mod's files, by name. None: it has none, or different ones for several versions with nothing that
+/// says which is for 1.9.0: neither the folder's name nor a patch for it next to them.
+fn find_modules(files: &[PathBuf], patches: &[PathBuf]) -> Option<Vec<(String, Vec<u8>)>> {
     let mut sets: Vec<(String, Vec<(String, Vec<u8>)>)> = Vec::new();
     for file in files {
         let name = name_of(file).to_lowercase();
@@ -54,9 +65,34 @@ pub fn find(files: &[PathBuf]) -> Option<Vec<(String, Vec<u8>)>> {
         }
     }
     if unique.len() > 1 {
-        unique.retain(|(dir, _)| dir.contains("1.9.0") || dir.contains("190"));
+        let patched = |dir: &str| patches.iter().any(|p| p.parent().is_some_and(|d| d.to_string_lossy() == dir));
+        if unique.iter().filter(|(dir, _)| patched(dir)).count() == 1 {
+            unique.retain(|(dir, _)| patched(dir));
+        } else {
+            unique.retain(|(dir, _)| dir.contains("1.9.0") || dir.contains("190"));
+        }
     }
     (unique.len() == 1).then(|| unique.remove(0).1)
+}
+
+/// What a mod's package may have in its code folder.
+fn names() -> impl Iterator<Item = String> {
+    (1..=9).map(|n| format!("subsdk{n}")).chain([crate::patches::FILE.to_string()])
+}
+
+/// The package with the code that came beside it in the same download, unless it has its own: an archive with the
+/// game files as a packaged mod and an `exefs` folder next to it. A copy: the package may be the player's file.
+pub fn add_from(files: &[PathBuf], package: PathBuf) -> Result<PathBuf> {
+    let Some(code) = find(files) else { return Ok(package) };
+    if !package.is_file() || !in_package(&package).is_empty() {
+        return Ok(package);
+    }
+    let copy = crate::util::get_temp_folder().join(package.file_name().context("Package has no name")?);
+    if copy != package {
+        fs::copy(&package, &copy)?;
+    }
+    add_to_package(&copy, &code)?;
+    Ok(copy)
 }
 
 /// Puts the modules in a mod's package.
@@ -77,8 +113,7 @@ pub fn add_to_package(package: &Path, modules: &[(String, Vec<u8>)]) -> Result<(
 pub fn in_package(package: &Path) -> Vec<(String, Vec<u8>)> {
     let mut modules = Vec::new();
     if package.is_dir() {
-        for n in 1..=9 {
-            let name = format!("subsdk{n}");
+        for name in names() {
             if let Ok(data) = fs::read(package.join(DIR).join(&name)) {
                 modules.push((name, data));
             }
@@ -88,8 +123,7 @@ pub fn in_package(package: &Path) -> Vec<(String, Vec<u8>)> {
     let Some(mut zip) = std::fs::File::open(package).ok().and_then(|f| zip::ZipArchive::new(f).ok()) else {
         return modules;
     };
-    for n in 1..=9 {
-        let name = format!("subsdk{n}");
+    for name in names() {
         let Ok(mut file) = zip.by_name(&format!("{DIR}/{name}")) else { continue };
         let mut data = Vec::new();
         if file.read_to_end(&mut data).is_ok() {

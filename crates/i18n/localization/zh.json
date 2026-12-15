@@ -241,7 +241,6 @@
   "Browse_Compat_Failed": "无法转换",
   "Browse_Compat_LeftOut": "略过：",
   "SW_Page_Compat": "兼容性",
-  "Compat_Intro": "使用 SWMM+ 将模组转换为 Switch 版的结果。测试会以与安装相同的方式转换模组，但不会安装任何内容。这里的结果均未在游戏中验证。你自己的测试结果只保存在这台电脑上。",
   "Compat_Search": "搜索已测试的模组",
   "Compat_All": "所有结果",
   "Compat_TestFile": "测试模组文件",

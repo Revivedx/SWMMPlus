@@ -241,7 +241,6 @@
   "Browse_Compat_Failed": "변환되지 않음",
   "Browse_Compat_LeftOut": "제외됨:",
   "SW_Page_Compat": "호환성",
-  "Compat_Intro": "SWMM으로 모드가 Switch용으로 어떻게 변환되는지 보여 줍니다. 테스트는 설치할 때와 똑같이 변환하지만 아무것도 설치하지 않습니다. 게임에서는 확인하지 않았습니다. 직접 한 테스트 결과는 이 PC에만 남습니다.",
   "Compat_Search": "테스트한 모드 검색",
   "Compat_All": "모든 결과",
   "Compat_TestFile": "모드 파일 테스트",

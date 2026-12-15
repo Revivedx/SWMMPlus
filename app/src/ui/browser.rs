@@ -21,7 +21,7 @@ use swmm_widgets::{
     visuals,
 };
 
-use swmm_core::source::SourceInfo;
+use swmm_core::{origin::Origin, source::SourceInfo};
 
 use super::{chrome, App, Message};
 
@@ -98,6 +98,8 @@ pub struct BrowseMod {
     pub name: String,
     pub author: String,
     pub category: String,
+    /// The console it's for.
+    pub origin: Origin,
     pub likes: u64,
     pub views: u64,
     pub thumbnail: Option<String>,
@@ -136,6 +138,7 @@ pub struct BrowseDetails {
     pub links: Vec<BrowseLink>,
     pub url: String,
     pub nsfw: bool,
+    pub origin: Origin,
 }
 
 enum BrowseEvent {
@@ -302,7 +305,12 @@ fn preview_of(value: &Value) -> Option<String> {
     Some(format!("{base}/{file}"))
 }
 
-fn parse_mod(value: &Value) -> Option<BrowseMod> {
+/// The console of a GameBanana game.
+fn origin_of(game: u64) -> Origin {
+    if game == WIIU_GAME { Origin::WiiU } else { Origin::Switch }
+}
+
+fn parse_mod(value: &Value, origin: Origin) -> Option<BrowseMod> {
     if value.get("_sModelName").and_then(Value::as_str).is_some_and(|m| m != "Mod") {
         return None;
     }
@@ -321,6 +329,7 @@ fn parse_mod(value: &Value) -> Option<BrowseMod> {
             .get("_aRootCategory")
             .map(|c| text_of(c, "_sName"))
             .unwrap_or_default(),
+        origin,
         likes: number_of(value, "_nLikeCount"),
         views: number_of(value, "_nViewCount"),
         thumbnail: thumbnail_of(value),
@@ -402,7 +411,7 @@ fn fetch_game_page(query: &str, sort: BrowseSort, game: u64, page: u32) -> Resul
         .get("_aRecords")
         .and_then(Value::as_array)
         .context("GameBanana sent no mods")?;
-    let mods: Vec<BrowseMod> = records.iter().filter_map(parse_mod).collect();
+    let mods: Vec<BrowseMod> = records.iter().filter_map(|r| parse_mod(r, origin_of(game))).collect();
     let complete = json
         .get("_aMetadata")
         .and_then(|m| m.get("_bIsComplete"))
@@ -538,6 +547,7 @@ fn fetch_details_uncached(id: u64) -> Result<BrowseDetails> {
         links,
         url: format!("https://gamebanana.com/mods/{id}"),
         nsfw: is_nsfw(&json),
+        origin: origin_of(json.get("_aGame").map(|g| number_of(g, "_idRow")).unwrap_or_default()),
     })
 }
 
@@ -1204,6 +1214,16 @@ fn paint_nsfw_badge(ui: &Ui, rect: egui::Rect, rounding: egui::Rounding, fade: f
     );
 }
 
+/// The mod's console, on a corner of its picture.
+fn paint_origin(ui: &Ui, image: egui::Rect, origin: Origin) {
+    let font = egui::FontId::new(11.0, egui::FontFamily::Name("Bold".into()));
+    let text = ui.fonts(|f| f.layout_no_wrap(origin.label().to_string(), font, Color32::WHITE));
+    let rect = egui::Rect::from_min_size(image.min + Vec2::splat(8.0), text.size() + Vec2::new(14.0, 6.0));
+    ui.painter().rect_filled(rect, 9.0, Color32::from_black_alpha(190));
+    ui.painter().rect_stroke(rect, 9.0, Stroke::new(1.0_f32, super::mod_list::origin_color(origin)));
+    ui.painter().galley(rect.min + Vec2::new(7.0, 3.0), text, Color32::WHITE);
+}
+
 fn render_card(ui: &mut Ui, item: &BrowseMod, texture: Option<&TextureHandle>, hidden: bool, selected: bool, size: Vec2) -> bool {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if !ui.is_rect_visible(rect) {
@@ -1252,6 +1272,7 @@ fn render_card(ui: &mut Ui, item: &BrowseMod, texture: Option<&TextureHandle>, h
     if hidden {
         paint_nsfw_badge(ui, image_rect, image_rounding, fade.max(0.6));
     }
+    paint_origin(ui, image_rect, item.origin);
     let text = egui::Rect::from_min_max(
         egui::pos2(card.left() + 12.0, image_rect.bottom() + 10.0),
         egui::pos2(card.right() - 12.0, card.bottom() - 10.0),
@@ -1421,6 +1442,8 @@ fn render_details_body(ui: &mut Ui, state: &mut BrowserState) {
     if !details.author.is_empty() {
         ui.label(RichText::new(format!("{} {}", "SW_By".localize(), details.author)).size(13.0).color(palette.muted));
     }
+    ui.add_space(6.0);
+    super::frame::chip(ui, details.origin.label(), super::mod_list::origin_color(details.origin));
     ui.add_space(8.0);
     if ui.icon_text_button("Browse_OpenPage".localize(), Icon::External).clicked() {
         open::that(&details.url).unwrap_or(());
@@ -1428,14 +1451,20 @@ fn render_details_body(ui: &mut Ui, state: &mut BrowserState) {
     // How the mod converts, when it was tested (SWMM 0.2, by fud).
     if let Some(entry) = swmm_core::compat::lookup(details.id) {
         ui.add_space(10.0);
-        let (color, label) = super::compat::look(entry.status);
-        ui.horizontal(|ui| {
-            super::frame::chip(ui, &label, color);
+        // (the console is at the top already)
+        ui.horizontal_wrapped(|ui| {
+            for (color, label) in super::compat::chips(&entry).iter().skip(1) {
+                super::frame::chip(ui, label, *color);
+            }
             if ui.link("Browse_Compat_See".localize()).clicked() {
                 state.pending.push(Message::ShowCompat(entry.name.clone()));
                 ui.ctx().request_repaint();
             }
         });
+        if let Some(text) = super::compat::note(&entry) {
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(RichText::new(text).size(12.0).color(palette.text)).wrap());
+        }
     }
     ui.add_space(14.0);
     ui.label(RichText::new("Browse_Files".localize()).size(13.0).strong().color(palette.muted));

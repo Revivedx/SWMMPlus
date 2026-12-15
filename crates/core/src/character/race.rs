@@ -897,8 +897,11 @@ pub fn figure(f: &Figure, p: V3) -> V3 {
     let k = 1. + 0.20 * f.legs * leg * smooth(0.02, 0.16, y);
     x = side * (0.112 * leg + (x.abs() - 0.112 * leg) * k);
     z = 0.017 * leg + (z - 0.017 * leg) * k;
-    // The neck goes with the arms.
-    let k = 1. + 0.10 * f.arms * bump(y, 1.45, 0.045) * (1. - smooth(0.07, 0.12, a));
+    // The neck goes with the arms, less and less up to where it meets the head, which keeps its shape: that edge goes
+    // down from the nape to under the chin.
+    let edge = (1.456 + 0.65 * (0.074 - p[2])).min(1.482);
+    let neck = bump(y, 1.45, 0.045) * (1. - smooth(edge - 0.05, edge, y)) * (1. - smooth(0.07, 0.12, a));
+    let k = 1. + 0.10 * f.arms * neck;
     [x * k, y, z * k]
 }
 
@@ -916,6 +919,32 @@ mod tests {
         let f = Figure { bust: 1., waist: 1., hips: 1., arms: -1., legs: 1. };
         let (a, b) = (figure(&f, [0.07, 1.24, 0.1]), figure(&f, [-0.07, 1.24, 0.1]));
         assert!((a[0] + b[0]).abs() < 1e-5 && a[2] == b[2] && a[2] > 0.1);
+    }
+
+    #[test]
+    fn the_neck_stays_on_the_head() {
+        // Where Link's neck meets his face and his head.
+        let edge = [
+            [0., 1.4561, 0.0740],
+            [0.0158, 1.4600, 0.0703],
+            [0.0333, 1.4658, 0.0596],
+            [0.0456, 1.4717, 0.0516],
+            [0.0577, 1.4824, 0.0432],
+            [0.0646, 1.4893, 0.0401],
+            [0.0646, 1.4932, 0.0113],
+            [0.0501, 1.4912, -0.0161],
+            [0.0303, 1.4863, -0.0399],
+            [0., 1.4844, -0.0493],
+        ];
+        for (bust, waist, hips, arms, legs) in [(0., 0., 0., -1., 0.), (0., 0., 0., 1., 0.), (2., 1., 1., -1., 1.)] {
+            let f = Figure { bust, waist, hips, arms, legs };
+            for p in edge {
+                assert!(len(sub(figure(&f, p), p)) < 1e-4, "{p:?} moved");
+            }
+            // and the neck below still follows the arms
+            let low = [0.05, 1.41, 0.];
+            assert!((figure(&f, low)[0] - low[0]) * arms > 0.001);
+        }
     }
 
     #[test]

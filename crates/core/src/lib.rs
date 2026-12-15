@@ -4,6 +4,7 @@ pub mod bnp;
 pub mod button_icons;
 pub mod character;
 pub mod code;
+pub mod patches;
 pub mod compat;
 pub mod conflicts;
 pub mod core;

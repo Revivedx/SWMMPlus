@@ -227,7 +227,7 @@ impl Runner {
             println!("This mod contains code. Savage Wind runs it on this PC with the same access as any other program, so only turn on mods from authors you trust.");
         }
         if swmm_core::import::take_code_patches() {
-            println!("This mod also has code patches (ExeFS, IPS or pchtxt). Savage Wind can't run them, so only its game files are installed, and anything that needs those patches won't work.");
+            println!("This mod also has code that isn't for version 1.9.0 of the game, the one Savage Wind runs. Only its game files are installed, and anything that needs that code won't work.");
         }
         println!("Installing {}...", mod_.meta.name);
         Ok(Some(path))

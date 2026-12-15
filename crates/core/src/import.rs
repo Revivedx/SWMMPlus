@@ -38,8 +38,9 @@ const SKIP_EXTS: &[&str] = &[
 /// Whether the mod converted last had code patches next to its game files (take_code_patches).
 static CODE_PATCHES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Whether the mod just converted had code patches (`.ips` or `.pchtxt` files, or an `exefs` folder without a module
-/// code.rs knows), which Savage Wind can't run: its game files are installed, the parts that need the patches won't work. Asking clears it.
+/// Whether the mod just converted had code Savage Wind can't use (patches for another version of the game, or an
+/// `exefs` folder with nothing code.rs knows): its game files are installed, the parts that need it won't work. Asking
+/// clears it.
 pub fn take_code_patches() -> bool {
     CODE_PATCHES.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
@@ -138,20 +139,20 @@ fn convert_inner(
     };
 
     let dirs = dirs_breadth_first(&dir);
+    let files = files_in(&dir);
     if let Some(found) = dirs.iter().find(|d| is_ukmm_dir(d)) {
         log::info!("Found a packaged mod at {}", found.display());
         crate::origin::came_as("packaged");
-        return package(core, found);
+        return with_code(&dirs, &files, package(core, found)?);
     }
     if let Some(found) = dirs.iter().find(|d| is_bnp_dir(d)) {
         log::info!("Found a BNP folder at {}", found.display());
-        return crate::bnp::convert_bnp(core, found);
+        return with_code(&dirs, &files, crate::bnp::convert_bnp(core, found)?);
     }
 
-    let files = files_in(&dir);
     if let Some(bnp) = files.iter().find(|f| extension(f) == "bnp") {
         log::info!("Found a BNP at {}", bnp.display());
-        return crate::bnp::convert_bnp(core, bnp);
+        return with_code(&dirs, &files, crate::bnp::convert_bnp(core, bnp)?);
     }
     let mut nested_error = None;
     // A download that bundles a mod with its patches: the mod named like the download first, then the biggest, so an
@@ -161,12 +162,12 @@ fn convert_inner(
     let mut archives: Vec<&PathBuf> = files.iter().filter(|f| ARCHIVES.contains(&extension(f).as_str())).collect();
     archives.sort_by_cached_key(|f| {
         let size = fs::metadata(f).map(|m| m.len()).unwrap_or(0);
-        (stem(f) != outer, std::cmp::Reverse(size))
+        (for_another_version(f), stem(f) != outer, std::cmp::Reverse(size))
     });
     for archive in archives {
         log::info!("Trying archive {}", archive.display());
         match convert_inner(core, archive, meta.clone(), depth + 1) {
-            Ok(result) => return Ok(result),
+            Ok(result) => return with_code(&dirs, &files, result),
             Err(e) => {
                 log::warn!("No mod in {}: {e:?}", archive.display());
                 nested_error = Some(e);
@@ -198,13 +199,7 @@ fn convert_inner(
         );
     }
     log::info!("Staged {placed} game files from {}", dir.display());
-    if has_code_patches(&dirs, &files, modules.is_some()) {
-        log::warn!(
-            "{} also has code patches (ExeFS, IPS or pchtxt). Savage Wind can't run code made for the Switch, so \n             only its game files are installed. Anything that relies on those patches won't work.",
-            path.file_name().and_then(|n| n.to_str()).unwrap_or_default()
-        );
-        CODE_PATCHES.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
+    note_unused_code(&dirs, &files, modules.is_some());
     crate::origin::came_as("game files");
     if crate::wiiu::is_wii_u_tree(&staged) {
         let game = {
@@ -249,6 +244,33 @@ fn convert_inner(
         CODE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     Ok(package)
+}
+
+/// Whether a file of a download for several versions of the game is in the folder of one that isn't 1.9.0.
+fn for_another_version(file: &Path) -> bool {
+    let version = |d: &str| ["1.5.0", "1.6.0", "1.8.0", "1.8.2"].iter().any(|v| d.contains(v));
+    file.parent().is_some_and(|d| d.components().any(|c| version(&c.as_os_str().to_string_lossy())))
+}
+
+/// The packaged mod found in a download, with the code that came next to it.
+fn with_code(dirs: &[PathBuf], files: &[PathBuf], package: PathBuf) -> Result<PathBuf> {
+    let package = crate::code::add_from(files, package).context("Failed to package the mod's code")?;
+    let code = !crate::code::in_package(&package).is_empty();
+    if code {
+        CODE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    note_unused_code(dirs, files, code);
+    Ok(package)
+}
+
+fn note_unused_code(dirs: &[PathBuf], files: &[PathBuf], has_code: bool) {
+    if !has_code && has_code_patches(dirs, files) {
+        log::warn!(
+            "The mod also has code Savage Wind can't use (it isn't for version 1.9.0 of the game), so only its game \
+             files are installed. Anything that relies on that code won't work."
+        );
+        CODE_PATCHES.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 fn find_meta(dirs: &[PathBuf]) -> Option<Meta> {
@@ -776,8 +798,8 @@ fn stage_loose_files(
     Ok(count)
 }
 
-fn has_code_patches(dirs: &[PathBuf], files: &[PathBuf], has_module: bool) -> bool {
-    (!has_module && dirs.iter().any(|d| name_of(d).eq_ignore_ascii_case("exefs")))
+fn has_code_patches(dirs: &[PathBuf], files: &[PathBuf]) -> bool {
+    dirs.iter().any(|d| name_of(d).eq_ignore_ascii_case("exefs"))
         || files.iter().any(|f| matches!(extension(f).as_str(), "ips" | "pchtxt"))
 }
 
@@ -787,7 +809,7 @@ fn unsupported_reason(dirs: &[PathBuf], files: &[PathBuf]) -> Option<&'static st
     if has_ext(&["nsp", "xci", "nca", "nsz", "xcz"]) {
         Some("It contains a game or update dump (NSP/XCI/NCA), not a mod. Mods are made of game files such as Actor/Pack/... .")
     } else if has_dir("exefs") || has_ext(&["ips", "pchtxt"]) {
-        Some("It only patches the game's code (exefs, IPS or pchtxt). Savage Wind runs its own recompiled code, so these patches can't apply. Look for a Savage Wind version of this mod or a setting in Savage Wind itself.")
+        Some("It only changes the game's code (exefs, IPS or pchtxt), and not for version 1.9.0 of the game, the one Savage Wind runs. Look for the mod's 1.9.0 version or a setting in Savage Wind itself.")
     } else if has_dir("cheats") {
         Some("It only contains cheat codes, which Savage Wind can't use.")
     } else if has_ext(&["tkcl"]) {
@@ -947,13 +969,12 @@ mod code_patch_tests {
             PathBuf::from("Arabic_Hesham/romfs"),
         ];
         let files = vec![PathBuf::from("Arabic_Hesham/romfs/Font/Font_US.sbfarc")];
-        assert!(has_code_patches(&dirs, &files, false));
-        assert!(!has_code_patches(&dirs, &files, true), "a module Savage Wind runs");
+        assert!(has_code_patches(&dirs, &files));
 
         let ips = vec![PathBuf::from("mod/CD57B23FA4BBAD65803D9788C01821EE.IPS")];
-        assert!(has_code_patches(&[], &ips, true));
+        assert!(has_code_patches(&[], &ips));
 
         let romfs_only = vec![PathBuf::from("mod/romfs"), PathBuf::from("mod/romfs/Pack")];
-        assert!(!has_code_patches(&romfs_only, &files, false));
+        assert!(!has_code_patches(&romfs_only, &files));
     }
 }

@@ -241,7 +241,6 @@
   "Browse_Compat_Failed": "変換できません",
   "Browse_Compat_LeftOut": "除外:",
   "SW_Page_Compat": "互換性",
-  "Compat_Intro": "SWMMでMODがSwitch用にどう変換されるか。テストはインストール時と同じ方法で変換しますが、何もインストールしません。ゲーム内では確認していません。あなたのテスト結果はこのPCにのみ保存されます。",
   "Compat_Search": "テスト済みMODを検索",
   "Compat_All": "すべての結果",
   "Compat_TestFile": "MODファイルをテスト",
