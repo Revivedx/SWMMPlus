@@ -457,7 +457,12 @@ impl Editor {
                 None => speck(),
             };
             let (head, smooth) = movable(head, &smooth, m)?;
-            hair::follow(&mut t, &old, head, &smooth, if made.hair.is_some() { look.hair.movement } else { 0. });
+            let bone = |n: &str| {
+                let b = m.skeleton.bones.iter().position(|b| b.name == n)?;
+                smooth[b].then_some(b as u16)
+            };
+            let hang = hair::Hang { neck: bone("Neck"), tail: bone("Ponytail_A_1") };
+            hair::follow(&mut t, &old, head, hang, &smooth, if made.hair.is_some() { look.hair.movement } else { 0. });
             self.add_hairy(m, t, material, "Hair_1")?;
             changed = true;
         }
