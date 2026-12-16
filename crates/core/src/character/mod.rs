@@ -8,6 +8,7 @@ pub mod import;
 pub mod look;
 pub mod math;
 pub mod mesh;
+pub mod outfits;
 pub mod race;
 pub mod ray;
 pub mod store;

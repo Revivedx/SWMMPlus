@@ -17,6 +17,7 @@ use super::{
     look::{self, Extra, HairFrom, Look},
     math::*,
     mesh::{self, Tris},
+    outfits::{self, Outfits},
     race, ray, view,
 };
 use crate::{
@@ -388,9 +389,11 @@ impl Editor {
         Ok(file)
     }
 
-    /// What the body changes in an armour. False when there was nothing to change.
-    fn shape_armour(&self, file: &mut File, made: &Made) -> Result<bool> {
+    /// What the body changes in an armour. One that isn't Link's `cut` already has the figure its author gave it.
+    /// False when there was nothing to change.
+    fn shape_armour(&self, file: &mut File, made: &Made, cut: bool) -> Result<bool> {
         let body = &made.look.body;
+        let figure = if cut { body.figure } else { Default::default() };
         let mut changed = false;
         for m in &mut file.models {
             changed |= race::undress(m, body);
@@ -398,7 +401,7 @@ impl Editor {
             if clothes && body.model.is_none() {
                 let rest = mesh::rest(&m.skeleton);
                 for k in 0..m.shapes.len() {
-                    changed |= reshape(m, k, &rest, &body.figure, &made.look.shape)?;
+                    changed |= reshape(m, k, &rest, &figure, &made.look.shape)?;
                 }
             }
         }
@@ -501,19 +504,37 @@ impl Editor {
     }
 
     /// Some headgear brings its own copy of the hair's colours, which needs the new ones too.
-    fn own_hair(&self, armour: &str, file: &File, made: &Made) -> Pics {
+    fn own_hair(&self, armour: &str, file: &File, made: &Made, outfits: &Outfits) -> Pics {
         let look = &made.look;
         let replaced = made.hair.is_some() || look.hair.from == HairFrom::None;
         if !replaced && look.hair.colour.is_none() {
             return Pics::new();
         }
-        let Ok(images) = self.game.images(armour) else { return Pics::new() };
+        let theirs = match outfits.textures(armour) {
+            Some(Ok(all)) => Some(all),
+            Some(Err(e)) => {
+                log::warn!("{armour} keeps its hair's colour: {e:#}");
+                return Pics::new();
+            }
+            None => None,
+        };
+        let images = match &theirs {
+            Some(_) => Default::default(),
+            None => match self.game.images(armour) {
+                Ok(i) => i,
+                Err(_) => return Pics::new(),
+            },
+        };
+        let image = |n: &str| match &theirs {
+            Some(all) => Image::from_texture(all.iter().find(|t| t.name == n)?).ok().map(Arc::new),
+            None => images.get(n).cloned(),
+        };
         let models = file.models.iter().filter(|m| is_head(m) && (!replaced || keeps_hair(m)));
         models
             .flat_map(|m| &m.materials)
             .filter(|m| hair_textured(m))
             .filter_map(|m| texture(m, "_a0"))
-            .filter_map(|t| Some((t.to_string(), Arc::new(recolour_hair(images.get(t)?, made.hair_colour)))))
+            .filter_map(|t| Some((t.to_string(), Arc::new(recolour_hair(&*image(t)?, made.hair_colour)))))
             .collect()
     }
 
@@ -534,8 +555,8 @@ impl Editor {
         if made.body.is_none() {
             self.dress(&mut head, &made)?;
         }
-        self.shape_armour(&mut head, &made)?;
-        let dyed = armour.map(|a| self.own_hair(a, &head, &made)).unwrap_or_default();
+        self.shape_armour(&mut head, &made, true)?;
+        let dyed = armour.map(|a| self.own_hair(a, &head, &made, &Outfits::default())).unwrap_or_default();
         let own = self.game.images("Link")?;
         let theirs = armour.map(|a| self.game.images(a)).transpose()?.unwrap_or_default();
         // The headgear, and the rest of the set when the same file has it.
@@ -600,16 +621,18 @@ impl Editor {
     }
 
     /// Every file the look changes, by its path in the game, as the game keeps them. Those inside a pack are named
-    /// `<pack>//<path>`.
-    pub fn export(&self, look: &Look) -> Result<BTreeMap<String, Vec<u8>>> {
+    /// `<pack>//<path>`. The clothes are the ones of `outfits`, where it has them.
+    pub fn export(&self, look: &Look, outfits: &Outfits) -> Result<BTreeMap<String, Vec<u8>>> {
         let made = self.make(look)?;
         let mut out = BTreeMap::new();
         let pack = |raw: &[u8]| roead::yaz0::compress(raw);
         let body = self.body(&made)?;
-        if body != self.link {
+        let textured = !made.textures.is_empty() || made.body.is_some();
+        // Link's model and his textures go together: never one of them with a mod's other.
+        if body != self.link || textured && outfits.has("Link") {
             out.insert(format!("{PACK}//Model/Link.sbfres"), pack(&switch::write(&body)?));
         }
-        if !made.textures.is_empty() || made.body.is_some() {
+        if textured || body != self.link && outfits.has("Link.Tex") {
             let mut all = replace_textures(self.game.textures("Link")?, &made.textures, true);
             if let (Some(b), Some(name)) = (&made.body, &made.look.body.model) {
                 all.extend(b.textures(self.game.textures(name)?, made.look.body.hue)?);
@@ -618,6 +641,7 @@ impl Editor {
         }
         let mut names = self.game.armours();
         names.push(PACKED[1].into());
+        let new_hair = made.body.is_none() && (made.hair.is_some() || made.look.hair.from == HairFrom::None);
         let files: Vec<Vec<(String, Vec<u8>)>> = names
             .par_iter()
             .map(|n| {
@@ -627,20 +651,44 @@ impl Editor {
                 };
                 let mut files = vec![];
                 // An armour with animations this doesn't read can't be written again: it keeps Link's own hair.
-                let mut file = match self.game.model(n) {
+                let mut file = match outfits.model(n).unwrap_or_else(|| self.game.model(n)) {
                     Ok(f) => f,
                     Err(e) => {
                         log::warn!("{n} stays as it is: {e:#}");
                         return Ok(files);
                     }
                 };
-                let shaped = self.shape_armour(&mut file, &made)?;
-                if (made.body.is_none() && self.dress(&mut file, &made)?) || shaped {
+                let modded = outfits.has(n);
+                let cut = !modded || self.game.model(n).is_ok_and(|own| outfits::same_cut(&own, &file));
+                let change = |file: &mut File| -> Result<(bool, bool)> {
+                    let shaped = self.shape_armour(file, &made, cut)?;
+                    Ok((made.body.is_none() && self.dress(file, &made)?, shaped))
+                };
+                let (mut dressed, mut shaped) = match change(&mut file) {
+                    Ok(c) => c,
+                    // (what a mod's author did with a model can be anything)
+                    Err(e) if modded => {
+                        log::warn!("{n} stays as the mod has it: {e:#}");
+                        return Ok(files);
+                    }
+                    Err(e) => return Err(e),
+                };
+                if modded && !dressed && n == PACKED[1] && new_hair {
+                    // The bare head is the character's: with a mod's hair nothing here knows, Link's is the base.
+                    file = self.game.model(n)?;
+                    shaped = self.shape_armour(&mut file, &made, true)?;
+                    dressed = self.dress(&mut file, &made)?;
+                }
+                if dressed || shaped {
                     files.push((place(n), pack(&switch::write(&file)?)));
                 }
-                let new = if made.body.is_none() { self.own_hair(n, &file, &made) } else { Pics::new() };
+                let new = if made.body.is_none() { self.own_hair(n, &file, &made, outfits) } else { Pics::new() };
                 if !new.is_empty() {
-                    let all = replace_textures(self.game.textures(n)?, &new, false);
+                    let all = match outfits.textures(n) {
+                        Some(t) => t?,
+                        None => self.game.textures(n)?,
+                    };
+                    let all = replace_textures(all, &new, false);
                     files.push((place(&format!("{n}.Tex")), pack(&tex_file(n, &all)?)));
                 }
                 Ok(files)

@@ -472,7 +472,7 @@
   "Chr_Glasses": "Glasses",
   "Chr_View_Help": "Drag to turn, wheel to come closer, double click for the front",
   "Chr_Needs_Game": "The character editor uses your own game's files: set up Savage Wind in Settings first.",
-  "Chr_Conflicts": "Also changing Link or his headgear: {mods}. Whichever is last in the list of mods shows.",
+  "Chr_Conflicts": "These mods come after your character in the list and also change Link or his clothes: {mods}. What they change shows instead of your character's.",
   "Chr_Put_In": "Put in the game",
   "Chr_Take_Out": "Take out of the game",
   "Chr_Done": "Your character is in the game. You'll see it the next time it starts.",

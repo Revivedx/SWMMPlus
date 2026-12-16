@@ -251,6 +251,7 @@ pub fn apply_changes(core: &Manager, mods: Vec<Mod>, dirty: Option<Manifest>) ->
             .save()
             .context("Failed to save mod configuration for current profile")?;
     }
+    let dirty = swmm_core::character::store::with_character(core, dirty);
     log::info!("Applying changes");
     let deploy_manager = core.deploy_manager();
     deploy_manager

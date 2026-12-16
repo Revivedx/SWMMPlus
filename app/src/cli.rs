@@ -6,7 +6,7 @@ use std::{
 
 use anyhow_ext::{Context, Result};
 use smartstring::alias::String;
-use swmm_core::{core, mods::LookupMod};
+use swmm_core::{character, core, mods::LookupMod};
 use uk_mod::{unpack::ModReader, Manifest, Meta};
 
 use crate::ui::jobs;
@@ -298,8 +298,9 @@ impl Runner {
         }
         mods.save()?;
         println!("Applying mod to load order...");
-        let deployer = self.core.deploy_manager();
-        deployer.apply(Some(mod_.manifest()?.as_ref().clone()))?;
+        drop(mods);
+        let changes = character::store::with_character(&self.core, Some(mod_.manifest()?.as_ref().clone()));
+        self.core.deploy_manager().apply(changes)?;
         Ok(Some(mod_))
     }
 
@@ -475,7 +476,9 @@ impl Runner {
 
                 if other_profile.is_none() {
                     println!("Applying changes to merge...");
-                    self.core.deploy_manager().apply(Some(manifests))?;
+                    drop(mod_manager);
+                    let changes = character::store::with_character(&self.core, Some(manifests));
+                    self.core.deploy_manager().apply(changes)?;
                 }
                 if self.cli.deploy {
                     self.deploy()?;

@@ -9,8 +9,9 @@ use super::{
     build::{Editor, write_mod},
     import,
     look::Look,
+    outfits::Outfits,
 };
-use crate::{core::Manager, util};
+use crate::{core::Manager, mods::Mod, util};
 
 /// The mod's name in the list of mods.
 pub const MOD_NAME: &str = "My character";
@@ -106,15 +107,19 @@ pub fn add_picture(folder: &Path, from: &Path) -> Result<PathBuf> {
 pub fn install(core: &Manager, editor: &Editor, look: &Look) -> Result<Manifest> {
     let mut scope = util::TempScope::begin();
     let dir = util::get_temp_folder().to_path_buf();
-    let files = editor.export(look)?;
+    let mods = core.mod_manager().all_mods().collect::<Vec<_>>();
+    let outfits = Outfits::new(&below(&mods));
+    let files = editor.export(look, &outfits)?;
     anyhow_ext::ensure!(!files.is_empty(), "This is Link as he comes: change something first.");
     write_mod(&files, &dir.join("romfs"))?;
     let old = core.mod_manager().all_mods().find(|m| m.meta.name == MOD_NAME);
     let mut changes = Manifest::default();
-    let mut version = 1;
+    let notes = folder(core).join(IN_GAME);
+    // Never a number that's in use: another profile's character may have it.
+    let mut version = last_note(&notes) + 1;
     if let Some(old) = &old {
         changes.extend(old.manifest()?.as_ref());
-        version = old.meta.version.split('.').next().and_then(|v| v.parse().ok()).unwrap_or(0) + 1;
+        version = version.max(number(old) + 1);
     }
     let meta = Meta {
         api: env!("UK_MOD_VERSION").into(),
@@ -137,7 +142,72 @@ pub fn install(core: &Manager, editor: &Editor, look: &Look) -> Result<Manifest>
     }
     mods.save()?;
     changes.extend(added.manifest()?.as_ref());
+    let note = Note { look: look.clone(), outfits: outfits.key };
+    let save = || -> Result<()> {
+        fs_err::create_dir_all(&notes)?;
+        Ok(fs_err::write(notes.join(format!("{version}.json")), serde_json::to_string(&note)?)?)
+    };
+    if let Err(e) = save() {
+        log::warn!("The character won't follow the other mods' clothes: {e:#}");
+    }
     Ok(changes)
+}
+
+/// Beside the characters: the look of each one put in the game and the mods whose clothes it was made from.
+const IN_GAME: &str = "in game";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Note {
+    look: Look,
+    outfits: Vec<String>,
+}
+
+fn number(m: &Mod) -> u32 {
+    m.meta.version.split('.').next().and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+fn last_note(notes: &Path) -> u32 {
+    let all = std::fs::read_dir(notes).into_iter().flatten().flatten();
+    all.filter_map(|e| e.path().file_stem()?.to_str()?.parse().ok()).max().unwrap_or(0)
+}
+
+/// The mods that are on and come before the character in the list: it's laid over them.
+fn below(mods: &[Mod]) -> Vec<Mod> {
+    mods.iter().take_while(|m| m.meta.name != MOD_NAME).filter(|m| m.enabled).cloned().collect()
+}
+
+/// Makes the character again when the mods whose clothes it was made from are others now. Returns the files that
+/// changed. One put in the game by SWMM+ 1.3.1 or earlier stays as it is until the player puts it in again.
+pub fn refresh(core: &Manager) -> Result<Option<Manifest>> {
+    let mods = core.mod_manager().all_mods().collect::<Vec<_>>();
+    let Some(ours) = mods.iter().find(|m| m.enabled && m.meta.name == MOD_NAME) else { return Ok(None) };
+    let path = folder(core).join(IN_GAME).join(format!("{}.json", number(ours)));
+    let Ok(text) = std::fs::read_to_string(path) else { return Ok(None) };
+    let note: Note = serde_json::from_str(&text)?;
+    if note.outfits == Outfits::new(&below(&mods)).key {
+        return Ok(None);
+    }
+    log::info!("Making the character again with the clothes of the mods there are now");
+    let romfs = crate::savage_wind::current_game_files(&core.settings())?.romfs;
+    install(core, &Editor::open(&romfs)?, &note.look).map(Some)
+}
+
+/// What to merge: `dirty` and what the character changed by following the other mods' clothes.
+pub fn with_character(core: &Manager, dirty: Option<Manifest>) -> Option<Manifest> {
+    let changes = match refresh(core) {
+        Ok(c) => c,
+        Err(e) => {
+            log::warn!("The character stays as it was: {e:#}");
+            None
+        }
+    };
+    match (dirty, changes) {
+        (Some(mut d), Some(c)) => {
+            d.extend(&c);
+            Some(d)
+        }
+        (d, _) => d,
+    }
 }
 
 /// Takes the character out of the active profile. None when there wasn't one.
@@ -150,7 +220,7 @@ pub fn remove(core: &Manager) -> Result<Option<Manifest>> {
     Ok(Some(changes))
 }
 
-/// The other mods that are on and change Link's head, hair or headgear: whichever is last in the list shows.
+/// The mods that are on, come after the character in the list and change Link or his clothes: theirs show instead.
 pub fn conflicts(core: &Manager) -> Vec<String> {
     let ours = |f: &str| {
         let Some(n) = f.strip_prefix("Model/") else { return false };
@@ -158,7 +228,9 @@ pub fn conflicts(core: &Manager) -> Vec<String> {
     };
     core.mod_manager()
         .all_mods()
-        .filter(|m| m.enabled && m.meta.name != MOD_NAME)
+        .skip_while(|m| m.meta.name != MOD_NAME)
+        .skip(1)
+        .filter(|m| m.enabled)
         .filter(|m| m.manifest().is_ok_and(|f| f.content_files.iter().any(|f| ours(f))))
         .map(|m| m.display_name().to_string())
         .collect()

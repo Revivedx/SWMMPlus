@@ -472,7 +472,7 @@
   "Chr_Glasses": "Gafas",
   "Chr_View_Help": "Arrastra para girar, rueda para acercar, doble clic para ver de frente",
   "Chr_Needs_Game": "El editor usa los archivos de tu propio juego: configura antes Savage Wind en Ajustes.",
-  "Chr_Conflicts": "También cambian a Link o sus gorros: {mods}. Se ve el que esté último en la lista de mods.",
+  "Chr_Conflicts": "Estos mods van después de tu personaje en la lista y también cambian a Link o su ropa: {mods}. Se verá lo suyo en lugar de lo de tu personaje.",
   "Chr_Put_In": "Poner en el juego",
   "Chr_Take_Out": "Quitar del juego",
   "Chr_Done": "Tu personaje ya está en el juego. Lo verás la próxima vez que lo abras.",
