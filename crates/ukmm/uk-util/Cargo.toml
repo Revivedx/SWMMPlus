@@ -1,0 +1,4 @@
+[package]
+name = "uk-util"
+edition = "2021"
+version = "0.17.1"

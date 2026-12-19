@@ -5560,7 +5560,7 @@ dependencies = [
  "uk-content",
  "uk-mod",
  "uk-reader",
- "uk-util",
+ "uk-util 0.17.1 (git+https://github.com/ustruct/ukmm?branch=swmm)",
  "unrar",
  "winreg",
  "winres",
@@ -5607,7 +5607,7 @@ dependencies = [
  "uk-content",
  "uk-mod",
  "uk-reader",
- "uk-util",
+ "uk-util 0.17.1 (git+https://github.com/ustruct/ukmm?branch=swmm)",
  "unrar",
  "zip",
  "zstd",
@@ -6043,7 +6043,6 @@ dependencies = [
 [[package]]
 name = "uk-content"
 version = "0.17.1"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
 dependencies = [
  "almost",
  "anyhow",
@@ -6065,13 +6064,12 @@ dependencies = [
  "thiserror 1.0.69",
  "uk-content-derive",
  "uk-localization",
- "uk-util",
+ "uk-util 0.17.1",
 ]
 
 [[package]]
 name = "uk-content-derive"
 version = "0.1.0"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
 dependencies = [
  "proc-macro2 1.0.106",
  "quote 1.0.46",
@@ -6081,7 +6079,6 @@ dependencies = [
 [[package]]
 name = "uk-localization"
 version = "0.17.1"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
 dependencies = [
  "dashmap",
  "parking_lot",
@@ -6124,7 +6121,7 @@ dependencies = [
  "typetag",
  "uk-content",
  "uk-reader",
- "uk-util",
+ "uk-util 0.17.1 (git+https://github.com/ustruct/ukmm?branch=swmm)",
  "zip",
  "zstd",
 ]
@@ -6152,9 +6149,13 @@ dependencies = [
  "thiserror 1.0.69",
  "typetag",
  "uk-content",
- "uk-util",
+ "uk-util 0.17.1 (git+https://github.com/ustruct/ukmm?branch=swmm)",
  "zarchive",
 ]
+
+[[package]]
+name = "uk-util"
+version = "0.17.1"
 
 [[package]]
 name = "uk-util"

@@ -1,0 +1,28 @@
+[package]
+name = "uk-content"
+edition = "2021"
+version = "0.17.1"
+
+[dependencies]
+anyhow = { version = "1" }
+indexmap = { version = "2.2.6", features = ["serde"] }
+join_str = { version = "0.1.0" }
+log = { version = "0.4.17" }
+minicbor-ser = { version = "0.2.0" }
+roead = { git = "https://github.com/GingerAvalanche/roead.git", features = ["with-serde", "aamp-names"] }
+rustc-hash = { version = "2" }
+rstb = { git = "https://github.com/GingerAvalanche/rstb-rust.git", branch = "chemical", features = ["complex", "botw-data"] }
+serde = { version = "1" }
+serde_json = { version = "1" }
+smartstring = { version = "1", features = ["serde"] }
+thiserror = { version = "1" }
+
+almost = "0.2.0"
+itertools = "0.13.0"
+lexical = "7.0.0"
+lexical-core = "0.8.5"
+lighter = "0.1.0"
+msyt = { git = "https://github.com/NiceneNerd/msyt", rev = "12e4d95fb6480f445284f37706db7bfa8351dc06" }
+uk-content-derive = { path = "../uk-content-derive" }
+uk-localization = { path = "../uk-localization" }
+uk-util = { path = "../uk-util" }
