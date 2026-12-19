@@ -643,52 +643,98 @@ pub fn to_switch(name: &str, raw: &[u8], game: &mut crate::wiiu_stock::Game) -> 
     let sig = signature(raw, &ours);
     let (tex, shp) = (resource_crc(raw, ours.textures), resource_crc(raw, ours.shapes));
     let mut reason = NEW_LAYOUT;
-    for twin in candidates(name, sig) {
+    let tried = candidates(name, sig);
+    for twin in &tried {
         let Some(stock) = game.read(&twin.path) else { continue };
-        let Some(theirs) = tree(&stock, false) else { continue };
-        let (mut out, theirs, rebuilt) = if same_shape(raw, &ours, &stock, &theirs) {
-            (stock, theirs, false)
-        } else {
-            let Some(built) = rebuild(raw, &stock) else { continue };
-            let Some(t) = tree(&built, false) else { continue };
-            if !shape_only(&ours, &t) {
-                continue;
-            }
-            (built, t, true)
-        };
-        let changed = carry_over(raw, &ours, &mut out, &theirs);
-        if twin.textures != tex {
-            match replace_textures(raw, &ours, out) {
-                Ok((built, n)) => {
-                    log::info!("{name}: {n} of the mod's effect textures converted for Switch");
-                    out = built;
-                }
-                Err(e) => {
-                    log::warn!("{name}: {e:#}");
-                    reason = CHANGED_TEXTURES;
-                    continue;
-                }
-            }
+        match build(name, raw, &ours, tex, shp, twin, stock) {
+            Ok(Some(out)) => return Some(Ok(out)),
+            Ok(None) => {}
+            Err(r) => reason = r,
         }
-        if twin.shapes != shp {
-            match replace_shapes(raw, &ours, &mut out) {
-                Ok(n) => log::info!("{name}: {n} of the mod's particle shapes converted for Switch"),
-                Err(e) => {
-                    log::warn!("{name}: {e:#}");
-                    reason = CHANGED_SHAPES;
-                    continue;
-                }
-            }
+    }
+    if let Some((twin, stock)) = by_set_names(raw, &tried, game) {
+        log::info!("{name}: its effect sets match the Switch game's {}", twin.path);
+        match build(name, raw, &ours, tex, shp, twin, stock) {
+            Ok(Some(out)) => return Some(Ok(out)),
+            Ok(None) => {}
+            Err(r) => reason = r,
         }
-        if rebuilt {
-            log::info!(
-                "{name}: rebuilt from the Switch game's {} with the mod's emitters ({changed} settings carried over)",
-                twin.path
-            );
-        } else {
-            log::info!("{name}: built from the Switch game's {} with the mod's {changed} changed settings", twin.path);
-        }
-        return Some(Ok(out));
     }
     Some(Err(reason))
+}
+
+fn set_names(d: &[u8], be: bool) -> Option<Vec<Vec<u8>>> {
+    Some(units(d, be, esta(d)?)?.iter().map(|u| name_at(d, &u.tree).to_vec()).collect())
+}
+
+/// A mod's effect file with a name of its own (a copy of one of the game's, with its own sets added) has no twin by
+/// name or layout: look for the Switch file that has most of its sets.
+fn by_set_names(raw: &[u8], tried: &[&Twin], game: &mut crate::wiiu_stock::Game) -> Option<(&'static Twin, Vec<u8>)> {
+    let ours = set_names(raw, true)?;
+    let mut best: Option<(usize, &'static Twin, Vec<u8>)> = None;
+    for twin in &table().twins {
+        if tried.iter().any(|t| std::ptr::eq(*t, twin)) || best.as_ref().is_some_and(|(_, b, _)| b.path == twin.path) {
+            continue;
+        }
+        let Some(stock) = game.read(&twin.path) else { continue };
+        let Some(theirs) = set_names(&stock, false) else { continue };
+        let shared = ours.iter().filter(|n| theirs.contains(n)).count();
+        if 2 * shared > ours.len() && best.as_ref().is_none_or(|(n, _, _)| shared > *n) {
+            best = Some((shared, twin, stock));
+        }
+    }
+    best.map(|(_, t, s)| (t, s))
+}
+
+fn build(
+    name: &str,
+    raw: &[u8],
+    ours: &Tree,
+    tex: u32,
+    shp: u32,
+    twin: &Twin,
+    stock: Vec<u8>,
+) -> Result<Option<Vec<u8>>, &'static str> {
+    let Some(theirs) = tree(&stock, false) else { return Ok(None) };
+    let (mut out, theirs, rebuilt) = if same_shape(raw, ours, &stock, &theirs) {
+        (stock, theirs, false)
+    } else {
+        let Some(built) = rebuild(raw, &stock) else { return Ok(None) };
+        let Some(t) = tree(&built, false) else { return Ok(None) };
+        if !shape_only(ours, &t) {
+            return Ok(None);
+        }
+        (built, t, true)
+    };
+    let changed = carry_over(raw, ours, &mut out, &theirs);
+    if twin.textures != tex {
+        match replace_textures(raw, ours, out) {
+            Ok((built, n)) => {
+                log::info!("{name}: {n} of the mod's effect textures converted for Switch");
+                out = built;
+            }
+            Err(e) => {
+                log::warn!("{name}: {e:#}");
+                return Err(CHANGED_TEXTURES);
+            }
+        }
+    }
+    if twin.shapes != shp {
+        match replace_shapes(raw, ours, &mut out) {
+            Ok(n) => log::info!("{name}: {n} of the mod's particle shapes converted for Switch"),
+            Err(e) => {
+                log::warn!("{name}: {e:#}");
+                return Err(CHANGED_SHAPES);
+            }
+        }
+    }
+    if rebuilt {
+        log::info!(
+            "{name}: rebuilt from the Switch game's {} with the mod's emitters ({changed} settings carried over)",
+            twin.path
+        );
+    } else {
+        log::info!("{name}: built from the Switch game's {} with the mod's {changed} changed settings", twin.path);
+    }
+    Ok(Some(out))
 }
