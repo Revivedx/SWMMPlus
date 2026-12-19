@@ -753,9 +753,11 @@ fn mirror_dir(src: &Path, dest: &Path, skip_top: Option<&str>, hard_link: bool) 
     for rel in collect_files(dest, skip_top) {
         let target = dest.join(&rel);
         if !wanted.contains(&rel) || !same_file(&src.join(&rel), &target) {
-            std::fs::remove_file(&target)
-                .with_context(|| format!("Failed to remove {}", target.display()))?;
-            removed += 1;
+            match std::fs::remove_file(&target) {
+                Ok(()) => removed += 1,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("Failed to remove {}", target.display())),
+            }
         }
     }
     let mut placed = 0usize;

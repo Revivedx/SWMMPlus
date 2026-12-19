@@ -487,6 +487,10 @@ impl App {
         let task = Box::new(task);
         self.busy.set(true);
         thread::spawn(move || {
+            // One task at a time, in the order they were asked for: two at once (a profile's remerge and Play's
+            // deploy, say) would clear and fill the same merged and overlay folders under each other (#26).
+            static ONE_AT_A_TIME: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+            let _turn = ONE_AT_A_TIME.lock();
             let response = match std::panic::catch_unwind(|| task(core.clone())) {
                 Ok(Ok(msg)) => msg,
                 Ok(Err(e)) => Message::Error(e),

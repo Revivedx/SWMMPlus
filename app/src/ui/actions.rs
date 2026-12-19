@@ -163,6 +163,12 @@ impl App {
                         Err(e) => self.do_update(Message::Error(e)),
                     };
                 }
+                Message::ChangeProfile(_) if self.busy.get() => {
+                    // The task running now works on the profile it started with (#26).
+                    self.do_update(Message::Error(anyhow::anyhow!(
+                        "SWMM+ is still working on this profile. Change the profile once it's done."
+                    )));
+                }
                 Message::ChangeProfile(profile) => {
                     match self.core.change_profile(profile) {
                         Ok(()) => {
