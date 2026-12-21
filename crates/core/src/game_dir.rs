@@ -23,7 +23,7 @@ pub const RECORD: &str = "nup.txt";
 const MAX_PARTS: usize = 8;
 
 /// One of the folders of the game's files (`romfs`, or a DLC's): a real one, or the same one inside a .nup. Paths are
-/// relative to it, with either slash.
+/// relative to it, with '/' (on Windows '\' too).
 #[derive(Clone)]
 pub struct GameDir(Inner);
 
@@ -479,7 +479,9 @@ mod tests {
                 files
             };
             assert_eq!(sorted(x, ""), sorted(&y, ""));
-            assert_eq!(sorted(x, "Voice/USen"), sorted(&y, "Voice\\USen"));
+            assert_eq!(sorted(x, "Voice/USen"), sorted(&y, "Voice/USen"));
+            #[cfg(windows)]
+            assert_eq!(sorted(x, "Voice\\USen"), sorted(&y, "Voice\\USen"));
             for (file, size) in y.files("") {
                 assert_eq!(x.read(&file).unwrap(), y.read(&file).unwrap());
                 assert_eq!(x.read(&file).unwrap().len() as u64, size);
