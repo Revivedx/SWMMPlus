@@ -1100,7 +1100,11 @@ impl RawRstb {
     }
 
     pub fn read(path: &Path) -> Option<Self> {
-        let bytes = std::fs::read(path).ok()?;
+        Self::from_file(std::fs::read(path).ok()?)
+    }
+
+    /// The table in a file's bytes, compressed as the game's own is or not.
+    pub fn from_file(bytes: Vec<u8>) -> Option<Self> {
         let bytes = if bytes.starts_with(b"Yaz0") {
             roead::yaz0::decompress(bytes).ok()?
         } else {
@@ -1225,7 +1229,7 @@ pub fn forget_rstb(
 }
 
 pub fn game_rstb(romfs: &GameDir) -> Option<RawRstb> {
-    RawRstb::parse(&romfs.read(RSTB_PATH).ok()?)
+    RawRstb::from_file(romfs.read(RSTB_PATH).ok()?)
 }
 
 pub fn adjust_rstb(table: &mut RawRstb, vanilla: &RawRstb, romfs: &GameDir) -> usize {
@@ -1430,6 +1434,19 @@ mod tests {
         assert!(deployed.is_none());
         let (_, deployed) = overlay_rstb(None, &t, &GameDir::folder("/nonexistent"), vec![("Actor/Pack/B.bactorpack".to_string(), Some(300), None)]);
         assert_eq!(deployed.unwrap().get("Actor/Pack/B.bactorpack"), Some(300));
+    }
+
+    #[test]
+    fn game_table_is_read_compressed() {
+        let mut t = RawRstb { crc: vec![], names: vec![] };
+        t.set("Actor/Pack/A.bactorpack", 100);
+        let romfs = tempfile::tempdir().unwrap();
+        let file = romfs.path().join(RSTB_PATH);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        for bytes in [roead::yaz0::compress(t.to_bytes()), t.to_bytes()] {
+            fs::write(&file, bytes).unwrap();
+            assert_eq!(game_rstb(&GameDir::folder(romfs.path())).as_ref(), Some(&t));
+        }
     }
 
     #[test]
