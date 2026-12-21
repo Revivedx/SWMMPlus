@@ -59,6 +59,8 @@ impl Page {
 #[derive(Debug, Clone, Default)]
 pub struct GameStatus {
     pub ok: bool,
+    /// The game files are in a .nup that couldn't be used, and when that was seen.
+    pub nup_gone: Option<std::time::Instant>,
     pub can_launch: bool,
     pub summary: String,
     pub detail: String,
@@ -83,6 +85,7 @@ impl GameStatus {
                 let supported = game.is_supported_version();
                 Self {
                     ok: exe_ok && supported,
+                    nup_gone: None,
                     can_launch: exe_ok,
                     summary: if supported {
                         format!("Savage Wind · BOTW {}", game.describe())
@@ -100,6 +103,7 @@ impl GameStatus {
             }
             Err(e) => Self {
                 ok: false,
+                nup_gone: savage_wind::is_nup_problem(&e).then(std::time::Instant::now),
                 can_launch: exe_ok,
                 summary: if savage_wind::is_nup_problem(&e) { "SW_Status_NupGone" } else { "SW_Status_NotSetUp" }
                     .localize()

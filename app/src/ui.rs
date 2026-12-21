@@ -557,6 +557,18 @@ impl eframe::App for App {
         if minimized || size.x < 200.0 || size.y < 200.0 {
             return;
         }
+        // A .nup that wasn't there may be back: its disk is connected again, say.
+        const LOOK_AGAIN: Duration = Duration::from_secs(2);
+        if let Some(seen) = self.game_status.nup_gone {
+            if seen.elapsed() >= LOOK_AGAIN {
+                self.game_status = frame::GameStatus::check(&self.core);
+                // (started without it the first time, SWMM+ isn't set up yet)
+                if self.game_status.nup_gone.is_none() && self.core.settings().switch_config.is_none() {
+                    self.do_update(Message::SwAutoDetect);
+                }
+            }
+            ctx.request_repaint_after(LOOK_AGAIN);
+        }
         self.render_title_bar(ctx, frame);
         self.render_status_bar(ctx);
         self.render_nav(ctx);
