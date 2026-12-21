@@ -508,10 +508,45 @@ pub fn handle_mod_arg(path: PathBuf) {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
+    use swmm_core::{
+        core::Manager,
+        savage_wind,
+        settings::{DeployConfig, PlatformSettings, Settings},
+    };
+
+    /// With made-up game files in a temporary folder, never with the settings of the SWMM+ this PC has
+    /// (`Manager::init`): this merges and deploys.
     #[test]
     fn remerge() {
-        let core = swmm_core::core::Manager::init().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let (game, storage, overlay) = (temp.path().join("game"), temp.path().join("storage"), temp.path().join("overlay"));
+        for (file, data) in [("System/Version.txt", "1.9.0"), ("Map/MainField/A-1/A-1.00_Clustering.sblwp", "map")] {
+            let file = game.join("extracted/romfs").join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, data).unwrap();
+        }
+        let mut settings = Settings { storage_dir: storage.clone(), ..Default::default() };
+        settings.savage_wind.data_dir = Some(game.clone());
+        // (SAVAGEWIND_DATA_ROOT would win over it)
+        assert_eq!(savage_wind::data_root(&settings.savage_wind).as_ref(), Some(&game));
+        settings.switch_config = Some(PlatformSettings {
+            language: Default::default(),
+            profile: "Default".into(),
+            dump: savage_wind::build_dump(&game, &savage_wind::game_files(&game).unwrap()).unwrap(),
+            deploy_config: Some(DeployConfig { output: overlay.clone(), ..Default::default() }),
+        });
+        let core = Manager::with_settings(std::sync::Arc::new(parking_lot::RwLock::new(settings))).unwrap();
+        // Left by a mod turned off since.
+        let left = [core.settings().merged_dir().join("01007EF00011E000/romfs/Model/Old.sbfres"), overlay.join("Model/Old.sbfres")];
+        for file in &left {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "old").unwrap();
+        }
         super::apply_changes(&core, vec![], None).unwrap();
+        assert!(left.iter().all(|file| !file.exists()));
+        assert!(core.deploy_manager().merged_is_current() && !core.deploy_manager().pending());
+        assert!(storage.join("pending.yml").is_file());
     }
 }

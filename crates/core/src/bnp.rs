@@ -747,14 +747,3 @@ pub fn convert_bnp(core: &crate::core::Manager, path: &Path) -> Result<PathBuf> 
     crate::import::note_origin(core, &packaged);
     Ok(packaged)
 }
-
-#[cfg(test)]
-#[test]
-#[ignore = "needs a BNP in the Downloads folder"]
-#[allow(clippy::unwrap_used)]
-fn test_convert() {
-    let path = dirs2::download_dir()
-        .unwrap()
-        .join("clearcameraui_nodetection.bnp");
-    unpack_bnp(&super::core::Manager::init().unwrap(), path.as_ref()).unwrap();
-}

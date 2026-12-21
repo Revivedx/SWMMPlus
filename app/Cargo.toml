@@ -58,6 +58,9 @@ swmm-widgets = { path = "../crates/widgets" }
 uk-util = { workspace = true }
 xflags = "0.3.1"
 
+[dev-dependencies]
+tempfile = "3.3"
+
 [build-dependencies]
 astrolabe = "0.5.2"
 

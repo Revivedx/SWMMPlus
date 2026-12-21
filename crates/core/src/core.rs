@@ -16,9 +16,14 @@ impl std::panic::RefUnwindSafe for Manager {}
 
 impl Manager {
     pub fn init() -> Result<Self> {
-        let settings = Settings::load();
-        crate::util::set_temp_root(settings.read().storage_dir.join("tmp"));
+        let manager = Self::with_settings(Settings::load())?;
         std::thread::spawn(crate::util::remove_old_system_temp);
+        Ok(manager)
+    }
+
+    /// A manager over these settings instead of the player's own: what a test uses.
+    pub fn with_settings(settings: Arc<RwLock<Settings>>) -> Result<Self> {
+        crate::util::set_temp_root(settings.read().storage_dir.join("tmp"));
         let mod_manager = Arc::new(RwLock::new(
             mods::Manager::init(&settings).context("Failed to initialize mod manager")?,
         ));
