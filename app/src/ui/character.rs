@@ -207,6 +207,8 @@ pub struct CharacterState {
     thumbs: HashMap<String, Option<TextureHandle>>,
     thumbs_asked: HashSet<String>,
     error: Option<String>,
+    /// Something couldn't be read or drawn since the last look at the game files.
+    failed: bool,
     folder: PathBuf,
     name: String,
     conflicts: Vec<String>,
@@ -240,6 +242,7 @@ impl Default for CharacterState {
             thumbs: HashMap::new(),
             thumbs_asked: HashSet::new(),
             error: None,
+            failed: false,
             folder: PathBuf::new(),
             name: String::new(),
             conflicts: vec![],
@@ -322,6 +325,7 @@ impl CharacterState {
                 Event::Opened(Err(e), _) => {
                     log::warn!("The character editor can't open the game: {e:?}");
                     self.error = Some(format!("{e:#}"));
+                    self.failed = true;
                 }
                 Event::Drawn(v, fine, i) => {
                     self.picture = Some(ctx.load_texture("character", i, TextureOptions::LINEAR));
@@ -329,12 +333,14 @@ impl CharacterState {
                     self.error = None;
                 }
                 Event::Thumb(id, i) => {
+                    self.failed |= i.is_none();
                     let t = i.map(|i| ctx.load_texture(&id, i, TextureOptions::LINEAR));
                     self.thumbs.insert(id, t);
                 }
                 Event::Failed(v, e) => {
                     self.drawn = Some((*v, true));
                     self.error = Some(e);
+                    self.failed = true;
                 }
             }
         }
@@ -765,12 +771,14 @@ impl CharacterState {
         // The colours the model comes with, whatever the player has done to them.
         let plain = Body { colours: vec![], hue: 0., bulk: 0., ..look.body.clone() };
         let slots = match editor.fitted(&plain) {
-            Ok(f) => f.map_or(vec![], |f| f.slots.clone()),
+            Ok(f) => {
+                let slots = f.map_or(vec![], |f| f.slots.clone());
+                look.body.colours.resize(slots.len(), None);
+                slots
+            }
+            // (it couldn't be read now: the player's colours stay)
             Err(_) => vec![],
         };
-        if look.body.colours.len() != slots.len() {
-            look.body.colours.resize(slots.len(), None);
-        }
         for (n, (value, start)) in look.body.colours.iter_mut().zip(&slots).enumerate() {
             const KEYS: [&str; 4] = ["Chr_Colour_1", "Chr_Colour_2", "Chr_Colour_3", "Chr_Colour_4"];
             let Some(key) = KEYS.get(n) else { break };
@@ -1160,6 +1168,15 @@ impl App {
     pub fn render_character(&mut self, ui: &mut Ui) {
         let palette = visuals::palette(ui);
         let mut state = std::mem::take(self.character.borrow_mut().deref_mut());
+        state.poll(ui.ctx());
+        // With the .nup gone, the page says so, and opens again with the same look when it's back.
+        if std::mem::take(&mut state.failed)
+            && savage_wind::current_game_files(&self.core.settings()).is_err_and(|e| savage_wind::is_nup_problem(&e))
+        {
+            state.keep();
+            let CharacterState { tab, armour, yaw, pitch, distance, turned, .. } = state;
+            state = CharacterState { tab, armour, yaw, pitch, distance, turned, ..Default::default() };
+        }
         if state.romfs.is_none() {
             let (game, language) = {
                 let settings = self.core.settings();
@@ -1168,6 +1185,11 @@ impl App {
             };
             match game {
                 Ok(g) => state.start(g.romfs, language, store::folder(&self.core), ui.ctx()),
+                Err(e) if savage_wind::is_nup_problem(&e) => {
+                    ui.label(RichText::new(chrome::clean_error(&e)).color(palette.text));
+                    *self.character.borrow_mut() = state;
+                    return;
+                }
                 Err(e) => {
                     ui.label(RichText::new("Chr_Needs_Game".localize()).color(palette.text));
                     ui.label(RichText::new(chrome::clean_error(&e)).size(12.0).color(palette.muted));
@@ -1181,7 +1203,6 @@ impl App {
             state.conflicts = store::conflicts(&self.core);
             state.in_game = self.mods.iter().any(|m| m.meta.name == store::MOD_NAME && m.enabled);
         }
-        state.poll(ui.ctx());
 
         egui::SidePanel::left("characterParts")
             .resizable(false)
@@ -1388,6 +1409,7 @@ impl App {
             if !dirty.is_empty() {
                 jobs::apply_changes(&core, mods, Some(dirty))?;
             }
+            core.follow_game_files()?;
             log::info!("Making the character's files");
             let editor = editor;
             let changes = store::install(&core, &editor, &look).context("The character couldn't be put in the game")?;
