@@ -408,6 +408,10 @@ pub fn extract_7z(file: &Path, folder: &Path) -> anyhow_ext::Result<()> {
     }
 }
 
+/// The tests that set the temp root take turns: there is one for the whole program.
+#[cfg(test)]
+static TEMP_ROOT_TURN: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod temp_tests {
@@ -415,6 +419,7 @@ mod temp_tests {
 
     #[test]
     fn temp_files_go_to_the_root() {
+        let _turn = TEMP_ROOT_TURN.lock();
         let root = std::env::temp_dir().join(format!("swmm-temp-root-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let stale = root.join("left-by-a-crash.zip");
@@ -439,6 +444,7 @@ mod temp_scope_tests {
 
     #[test]
     fn scope_removes_all_but_the_package() {
+        let _turn = TEMP_ROOT_TURN.lock();
         let root = tempfile::tempdir().unwrap();
         set_temp_root(root.path());
         let (unpacked, package_dir) = {
