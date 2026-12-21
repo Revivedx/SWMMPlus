@@ -412,6 +412,12 @@ pub fn current_game_files(settings: &Settings) -> Result<GameFiles> {
     game_files(&root)
 }
 
+/// Whether the .nup the game files are in is still there (true when they aren't in one). It can wait for a disk or a
+/// network, so not for the window's thread.
+pub fn nup_there(settings: &Settings) -> bool {
+    data_root(&settings.savage_wind).is_none_or(|root| crate::game_dir::nup_there(&root))
+}
+
 /// Whether the game files are set up, but in a .nup that can't be used now.
 pub fn is_nup_problem(e: &anyhow_ext::Error) -> bool {
     e.chain().any(|c| c.is::<NupProblem>())

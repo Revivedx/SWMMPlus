@@ -26,7 +26,7 @@ use std::{
     path::PathBuf,
     sync::Arc,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result};
@@ -157,6 +157,8 @@ pub enum Message {
     Notice(String),
     NewProfile,
     Noop,
+    /// Whether the .nup is where it was (watch_nup).
+    NupLooked(bool),
     OpenMod(PathBuf),
     OpenDownloadedMod(PathBuf, swmm_core::source::SourceInfo),
     RefreshModsDisplay,
@@ -250,6 +252,8 @@ pub struct App {
     conflicts: RefCell<conflicts::ConflictCache>,
     compat: RefCell<compat::CompatState>,
     game_status: frame::GameStatus,
+    /// When the .nup was last looked for (watch_nup); None while a thread is looking.
+    nup_looked: Option<Instant>,
     focused: FocusedPane,
     error: Option<anyhow_ext::Error>,
     new_profile: Option<String>,
@@ -366,6 +370,7 @@ impl App {
             conflicts: Default::default(),
             compat: Default::default(),
             game_status: frame::GameStatus::check(&core),
+            nup_looked: Some(Instant::now()),
             focused: FocusedPane::None,
             error: None,
             new_profile: None,
@@ -457,6 +462,27 @@ impl App {
 
     fn do_update(&self, message: Message) {
         self.channel.0.send(message).unwrap();
+    }
+
+    /// The .nup the game files are in may go away while SWMM+ is open, and come back: its disk, say. Another thread
+    /// looks, because a disk or a network that is gone can take seconds to say so.
+    fn watch_nup(&mut self, ctx: &eframe::egui::Context) {
+        const LOOK_AGAIN: Duration = Duration::from_secs(2);
+        // (while the game runs from it, it is there)
+        if !self.game_status.nup || (!self.game_status.nup_gone && jobs::game_running()) {
+            return;
+        }
+        let Some(looked) = self.nup_looked else { return };
+        if let Some(left) = LOOK_AGAIN.checked_sub(looked.elapsed()).filter(|left| !left.is_zero()) {
+            ctx.request_repaint_after(left);
+        } else {
+            self.nup_looked = None;
+            let (sender, settings, ctx) = (self.channel.0.clone(), self.core.settings().clone(), ctx.clone());
+            thread::spawn(move || {
+                let _ = sender.send(Message::NupLooked(swmm_core::savage_wind::nup_there(&settings)));
+                ctx.request_repaint();
+            });
+        }
     }
 
     /// Before applying: an enabled mod that changes the button icons and hasn't been asked about yet gets the
@@ -557,18 +583,7 @@ impl eframe::App for App {
         if minimized || size.x < 200.0 || size.y < 200.0 {
             return;
         }
-        // A .nup that wasn't there may be back: its disk is connected again, say.
-        const LOOK_AGAIN: Duration = Duration::from_secs(2);
-        if let Some(seen) = self.game_status.nup_gone {
-            if seen.elapsed() >= LOOK_AGAIN {
-                self.game_status = frame::GameStatus::check(&self.core);
-                // (started without it the first time, SWMM+ isn't set up yet)
-                if self.game_status.nup_gone.is_none() && self.core.settings().switch_config.is_none() {
-                    self.do_update(Message::SwAutoDetect);
-                }
-            }
-            ctx.request_repaint_after(LOOK_AGAIN);
-        }
+        self.watch_nup(ctx);
         self.render_title_bar(ctx, frame);
         self.render_status_bar(ctx);
         self.render_nav(ctx);

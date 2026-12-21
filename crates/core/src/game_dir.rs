@@ -239,10 +239,8 @@ fn record_dir(extracted: &Path) -> Option<PathBuf> {
 type Opened = (Vec<Part>, Arc<Nup>);
 static OPENED: LazyLock<Mutex<Option<Opened>>> = LazyLock::new(Default::default);
 
-/// The .nup Savage Wind plays from, if it was set up with one. Opened once; that it is still there is looked at each
-/// time.
-pub fn mounted(data_root: &Path) -> Result<Option<Arc<Nup>>, NupProblem> {
-    let Some(dir) = record_dir(&data_root.join("extracted")) else { return Ok(None) };
+/// What the record in dir says, with every file of it there and of its size.
+fn parts_there(dir: &Path, data_root: &Path) -> Result<Vec<Part>, NupProblem> {
     let record = dir.join(RECORD);
     let parts = std::fs::read_to_string(&record)
         .ok()
@@ -258,6 +256,21 @@ pub fn mounted(data_root: &Path) -> Result<Option<Arc<Nup>>, NupProblem> {
             _ => return Err(NupProblem::Missing(part.path.clone())),
         }
     }
+    Ok(parts)
+}
+
+/// Whether the .nup Savage Wind plays from is where it was, without opening it; true when it doesn't play from one
+/// (a romfs folder wins over the record).
+pub fn nup_there(data_root: &Path) -> bool {
+    let extracted = data_root.join("extracted");
+    extracted.join("romfs").is_dir() || record_dir(&extracted).is_none_or(|dir| parts_there(&dir, data_root).is_ok())
+}
+
+/// The .nup Savage Wind plays from, if it was set up with one. Opened once; that it is still there is looked at each
+/// time.
+pub fn mounted(data_root: &Path) -> Result<Option<Arc<Nup>>, NupProblem> {
+    let Some(dir) = record_dir(&data_root.join("extracted")) else { return Ok(None) };
+    let parts = parts_there(&dir, data_root)?;
     let mut opened = OPENED.lock();
     if let Some((of, nup)) = opened.as_ref()
         && *of == parts
@@ -511,7 +524,9 @@ mod tests {
         let (nup, a, b) = set_up(temp.path());
         let reader = build_dump(&a, &game_files(&a).unwrap()).unwrap();
         let moved = temp.path().join("moved.nup");
+        assert!(nup_there(&a));
         std::fs::rename(&nup, &moved).unwrap();
+        assert!(!nup_there(&a));
         let error = game_files(&a).unwrap_err();
         assert!(is_nup_problem(&error));
         assert!(matches!(error.downcast_ref::<NupProblem>(), Some(NupProblem::Missing(p)) if *p == nup));
@@ -519,6 +534,7 @@ mod tests {
         assert!(reader.source().get_base_file_data("System/Version.txt".as_ref()).is_err());
         // Another file there, of another size and of the same one.
         std::fs::write(&nup, b"other").unwrap();
+        assert!(!nup_there(&a));
         assert!(matches!(mounted(&a), Err(NupProblem::Changed(_))));
         let mut other = packages();
         other[0].1[2].0 = "romfs/Pack/Bootuq.pack";
@@ -528,12 +544,15 @@ mod tests {
         assert!(matches!(mounted(&a), Err(NupProblem::Changed(_))));
         // Back in its place it works again, and the reader made before does too.
         std::fs::rename(&moved, &nup).unwrap();
+        assert!(nup_there(&a));
         assert!(game_files(&a).unwrap().romfs.is_nup());
         assert_eq!(reader.source().get_base_file_data("System/Version.txt".as_ref()).unwrap(), b"1.9.0");
         std::fs::write(a.join("extracted").join(RECORD), "nup 12 zz\n").unwrap();
         assert!(matches!(mounted(&a), Err(NupProblem::Bad(..))));
+        assert!(!nup_there(&a));
         // Folders win over the record, and a data folder without either isn't a problem of a .nup.
         std::fs::create_dir_all(a.join("extracted/romfs/System")).unwrap();
+        assert!(nup_there(&a));
         assert!(!game_files(&a).unwrap().romfs.is_nup());
         std::fs::remove_dir_all(b.join("extracted/romfs")).unwrap();
         assert!(!is_nup_problem(&game_files(&b).unwrap_err()));

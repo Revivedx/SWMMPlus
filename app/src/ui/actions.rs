@@ -21,6 +21,17 @@ impl App {
         {
             match msg {
                 Message::Noop => self.busy.set(false),
+                Message::NupLooked(there) => {
+                    self.nup_looked = Some(Instant::now());
+                    if self.game_status.nup_gone == there {
+                        self.game_status = frame::GameStatus::check(&self.core);
+                        ctx.request_repaint(); // (else the window shows it at the next look)
+                        // (started without it the first time, SWMM+ isn't set up yet)
+                        if !self.game_status.nup_gone && self.core.settings().switch_config.is_none() {
+                            self.do_update(Message::SwAutoDetect);
+                        }
+                    }
+                }
                 Message::ResetMods(dirty) => {
                     self.busy.set(false);
                     self.game_status = frame::GameStatus::check(&self.core);
