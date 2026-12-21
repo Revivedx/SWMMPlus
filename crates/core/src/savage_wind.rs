@@ -1228,8 +1228,9 @@ pub fn forget_rstb(
     changed
 }
 
-pub fn game_rstb(romfs: &GameDir) -> Option<RawRstb> {
-    RawRstb::from_file(romfs.read(RSTB_PATH).ok()?)
+pub fn game_rstb(romfs: &GameDir) -> Result<RawRstb> {
+    let bytes = romfs.read(RSTB_PATH).with_context(|| format!("Could not read the game's {RSTB_PATH}"))?;
+    RawRstb::from_file(bytes).with_context(|| format!("The game's {RSTB_PATH} isn't a size table"))
 }
 
 pub fn adjust_rstb(table: &mut RawRstb, vanilla: &RawRstb, romfs: &GameDir) -> usize {
@@ -1445,8 +1446,12 @@ mod tests {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         for bytes in [roead::yaz0::compress(t.to_bytes()), t.to_bytes()] {
             fs::write(&file, bytes).unwrap();
-            assert_eq!(game_rstb(&GameDir::folder(romfs.path())).as_ref(), Some(&t));
+            assert_eq!(game_rstb(&GameDir::folder(romfs.path())).unwrap(), t);
         }
+        fs::write(&file, b"Yaz0 cut short").unwrap();
+        assert!(game_rstb(&GameDir::folder(romfs.path())).unwrap_err().to_string().contains("isn't a size table"));
+        fs::remove_file(&file).unwrap();
+        assert!(game_rstb(&GameDir::folder(romfs.path())).unwrap_err().to_string().contains("Could not read"));
     }
 
     #[test]

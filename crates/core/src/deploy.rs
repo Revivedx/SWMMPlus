@@ -432,9 +432,16 @@ impl Manager {
         let content = uk_content::platform_content(platform.into());
         let table_path = merged.join(content).join(RSTB_PATH);
 
-        if let Some((romfs, vanilla)) =
-            game_romfs.and_then(|romfs| crate::savage_wind::game_rstb(romfs).map(|v| (romfs, v)))
-        {
+        let game = game_romfs
+            .context("Savage Wind's game files weren't found")
+            .and_then(|romfs| crate::savage_wind::game_rstb(romfs).map(|v| (romfs, v)))
+            .inspect_err(|e| {
+                log::warn!(
+                    "ResourceSizeTable: made the older way, from estimates that can be too small, so the game may crash \
+                     with these mods: {e:?}"
+                )
+            });
+        if let Ok((romfs, vanilla)) = game {
             let state_path = merged.join("savagewind-rstb-state");
             let mut state = crate::savage_wind::RawRstb::read(&state_path);
             let (content_dir, dlc_dir) = uk_content::platform_prefixes(platform.into());
