@@ -38,6 +38,8 @@ use anyhow_ext::{bail, Context, Result};
 use fs_err as fs;
 use rayon::prelude::*;
 
+use crate::game_dir::GameDir;
+
 /// Where the tiles are, in the game's files and in the mod.
 pub const TILES: &str = "UI/MapTex/MainField";
 /// The Real-ESRGAN model used (its `-x2` files must be in the `models` folder next to the program).
@@ -148,7 +150,7 @@ pub fn position(name: &str) -> Option<Position> {
 #[derive(Debug, Clone)]
 pub struct Options {
     /// The game's `romfs` folder.
-    pub romfs: PathBuf,
+    pub romfs: GameDir,
     /// Where the mod is made: it gets `romfs/UI/MapTex/MainField/` with the map's tiles.
     pub mod_dir: PathBuf,
     /// Where the in-between images go (by default `<mod folder>-work`).
@@ -165,7 +167,7 @@ pub struct Options {
 
 /// The folders and settings every step reads.
 struct Run {
-    src: PathBuf,
+    src: GameDir,
     work: PathBuf,
     out: PathBuf,
     scale: u32,
@@ -175,8 +177,8 @@ struct Run {
 
 impl Run {
     fn read(&self, name: &str) -> Result<(Vec<u8>, tile::Tile)> {
-        let path = self.src.join(name);
-        tile::read(&fs::read(&path)?).with_context(|| path.display().to_string())
+        let path = format!("{TILES}/{name}");
+        tile::read(&self.src.read(&path)?).with_context(|| path)
     }
 
     /// The base (no variant) tile at a grid position, or `None` off the grid.
@@ -186,7 +188,7 @@ impl Run {
         }
         let digit = if level > 0 { level.to_string() } else { String::new() };
         let name = format!("MapTex{digit}_{}-{row}.sbmaptex", COLUMNS[column] as char);
-        if !self.src.join(&name).is_file() {
+        if !self.src.is_file(format!("{TILES}/{name}")) {
             return Ok(None);
         }
         let (d, tile) = self.read(&name)?;
@@ -368,13 +370,10 @@ impl Run {
     }
 }
 
-/// The map tiles' file names in a folder, sorted.
-fn tile_names(src: &Path) -> Result<Vec<String>> {
-    let mut names: Vec<String> = fs::read_dir(src)?
-        .filter_map(|e| e.ok())
-        .filter_map(|e| e.file_name().to_str().map(str::to_string))
-        .filter(|f| position(f).is_some())
-        .collect();
+/// The map tiles' file names in the game's folder, sorted.
+fn tile_names(src: &GameDir) -> Result<Vec<String>> {
+    let mut names: Vec<String> =
+        src.list(TILES).into_iter().map(|(name, _)| name).filter(|f| position(f).is_some()).collect();
     names.sort();
     Ok(names)
 }
@@ -415,9 +414,9 @@ pub fn make(options: &Options, progress: &(dyn Fn(String) + Sync)) -> Result<Pat
     if ![1, 2].contains(&options.scale) {
         bail!("The scale is 1 or 2");
     }
-    let src = options.romfs.join(TILES);
-    if !src.is_dir() {
-        bail!("{}: no {TILES} (the game's romfs folder)", options.romfs.display());
+    let src = options.romfs.clone();
+    if !src.is_dir(TILES) {
+        bail!("{}: no {TILES} (the game's romfs folder)", src.path().display());
     }
     let mod_dir = std::path::absolute(&options.mod_dir)?;
     let work = match &options.work {

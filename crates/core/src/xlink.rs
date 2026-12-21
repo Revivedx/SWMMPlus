@@ -991,20 +991,20 @@ const BOOTUP_TABLES: [(&str, bool); 2] = [("ELink2/ELink2DB.sbelnk", false), ("S
 /// starts, and the old table also lacks what 1.9.0 added. Such a table becomes the game's own with the mod's new and
 /// changed users put in (as a Wii U mod's are). Returns the rewritten files for the resource size table, like
 /// `button_icons::restore_game_icons`.
-pub fn fix_old_tables(content: &std::path::Path, romfs: &std::path::Path) -> Vec<(String, bool, usize, usize)> {
+pub fn fix_old_tables(content: &std::path::Path, romfs: &crate::game_dir::GameDir) -> Vec<(String, bool, usize, usize)> {
     let mut rewritten = Vec::new();
-    let (merged, game) = (content.join("Pack/Bootup.pack"), romfs.join("Pack/Bootup.pack"));
-    if !merged.is_file() || !game.is_file() {
+    let merged = content.join("Pack/Bootup.pack");
+    if !merged.is_file() || !romfs.is_file("Pack/Bootup.pack") {
         return rewritten;
     }
-    match fix_bootup(&merged, &game) {
+    match fix_bootup(&merged, romfs) {
         Ok(files) => rewritten = files,
         Err(e) => log::warn!("Couldn't bring old link tables in Pack/Bootup.pack to this version: {e:?}"),
     }
     rewritten
 }
 
-fn fix_bootup(merged: &std::path::Path, game: &std::path::Path) -> Result<Vec<(String, bool, usize, usize)>> {
+fn fix_bootup(merged: &std::path::Path, game: &crate::game_dir::GameDir) -> Result<Vec<(String, bool, usize, usize)>> {
     use roead::{
         sarc::{Sarc, SarcWriter},
         yaz0::{compress, decompress_if},
@@ -1019,7 +1019,7 @@ fn fix_bootup(merged: &std::path::Path, game: &std::path::Path) -> Result<Vec<(S
         if !is_old_switch(&table) {
             continue;
         }
-        let stock = fs_err::read(game)?;
+        let stock = game.read("Pack/Bootup.pack")?;
         let stock = decompress_if(&stock);
         let game_sarc = Sarc::new(stock.as_ref())?;
         let theirs = game_sarc.get_data(name).map(|d| decompress_if(d).into_owned()).context("the game has no such table")?;

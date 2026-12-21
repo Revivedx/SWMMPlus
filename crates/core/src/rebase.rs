@@ -358,7 +358,7 @@ fn roots(staged: &Path) -> Vec<(PathBuf, bool)> {
 }
 
 /// Puts a staged mod's whole-game lists on the player's version. `game` are the folders of the game's own files.
-pub fn rebase_tree(staged: &Path, game: &[PathBuf]) -> Result<Report> {
+pub fn rebase_tree(staged: &Path, game: &[crate::game_dir::GameDir]) -> Result<Report> {
     let mut report = Report::default();
     type Step = fn(&[u8], &[u8], &mut Report) -> Result<Option<Vec<u8>>>;
     let files: [(&str, &str, Step); 2] = [
@@ -371,7 +371,7 @@ pub fn rebase_tree(staged: &Path, game: &[PathBuf]) -> Result<Report> {
         }
         for (file, name, step) in files {
             let path = root.join(file);
-            let Some(theirs) = game.first().and_then(|dir| std::fs::read(dir.join(file)).ok()) else { continue };
+            let Some(theirs) = game.first().and_then(|dir| dir.read(file).ok()) else { continue };
             if !path.is_file() || !newer_than_stock(name, &theirs) {
                 continue;
             }
@@ -385,7 +385,7 @@ pub fn rebase_tree(staged: &Path, game: &[PathBuf]) -> Result<Report> {
         for pack in packs {
             let file_name = pack.file_name().to_string_lossy().to_string();
             let Some(language) = crate::texts::language(&file_name) else { continue };
-            let Some(theirs) = game.first().and_then(|dir| std::fs::read(dir.join("Pack").join(&file_name)).ok())
+            let Some(theirs) = game.first().and_then(|dir| dir.read(format!("Pack/{file_name}")).ok())
             else {
                 continue;
             };

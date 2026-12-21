@@ -1,8 +1,9 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use roead::{sarc::Sarc, yaz0};
+
+use crate::game_dir::GameDir;
 
 static TABLE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/wiiu/stock.txt.zst"));
 
@@ -51,7 +52,7 @@ pub fn is_game_file(raw: &[u8]) -> bool {
 
 #[derive(Default)]
 pub struct Game {
-    pub romfs: Option<PathBuf>,
+    pub romfs: Option<GameDir>,
     archives: HashMap<String, Vec<u8>>,
     sizes: Option<Option<crate::actor_size::Sizes>>,
 }
@@ -73,8 +74,8 @@ fn plain(d: Vec<u8>) -> Option<Vec<u8>> {
 }
 
 impl Game {
-    pub fn new(romfs: Option<&Path>) -> Self {
-        Self { romfs: romfs.map(Path::to_path_buf), archives: HashMap::new(), sizes: None }
+    pub fn new(romfs: Option<&GameDir>) -> Self {
+        Self { romfs: romfs.cloned(), archives: HashMap::new(), sizes: None }
     }
 
     pub fn actor_sizes(&mut self) -> Option<&crate::actor_size::Sizes> {
@@ -85,23 +86,16 @@ impl Game {
         self.sizes.as_ref().and_then(|s| s.as_ref())
     }
 
-    fn aoc_root(romfs: &Path) -> Option<PathBuf> {
-        let parent = romfs.parent()?;
-        [parent.join("aoc1"), parent.join("aoc"), parent.parent()?.join("DLC/romfs")]
-            .into_iter()
-            .find(|d| d.join("Pack").is_dir() || d.join("Map").is_dir())
-    }
-
     pub fn read(&mut self, path: &str) -> Option<Vec<u8>> {
         let romfs = self.romfs.clone()?;
         let (romfs, path) = match path.strip_prefix("aoc/") {
-            Some(rest) => (Self::aoc_root(&romfs)?, rest),
+            Some(rest) => (romfs.dlc()?, rest),
             None => (romfs, path),
         };
         let parts: Vec<&str> = path.split("//").collect();
         let (last, archives) = parts.split_last()?;
         if archives.is_empty() {
-            return plain(std::fs::read(romfs.join(last)).ok()?);
+            return plain(romfs.read(last).ok()?);
         }
         let mut key = String::new();
         for (i, a) in archives.iter().enumerate() {
@@ -112,7 +106,7 @@ impl Game {
             key.push_str(a);
             if !self.archives.contains_key(&key) {
                 let d = if i == 0 {
-                    plain(std::fs::read(romfs.join(a)).ok()?)?
+                    plain(romfs.read(a).ok()?)?
                 } else {
                     let parent = self.archives.get(&outer)?;
                     plain(Sarc::new(parent.as_slice()).ok()?.get_data(a)?.to_vec())?

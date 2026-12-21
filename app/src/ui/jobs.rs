@@ -440,6 +440,7 @@ pub struct PackageJob {
 }
 
 pub fn package_mod(core: &Manager, builder: PackageJob) -> Result<Message> {
+    core.follow_game_files()?;
     let Some(dump) = core.settings().dump() else {
         anyhow::bail!("No dump for current platform")
     };

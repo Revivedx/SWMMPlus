@@ -22,6 +22,7 @@ use swmm_core::{
         race,
         store, view,
     },
+    game_dir::GameDir,
     savage_wind,
 };
 use swmm_i18n::string_ext::LocString;
@@ -102,7 +103,7 @@ fn to_color_image(i: &Image) -> ColorImage {
 }
 
 /// Opens the game's parts, then draws whatever was asked for last; the small pictures wait for the large one.
-fn work(romfs: PathBuf, language: String, asks: Receiver<Ask>, events: Sender<Event>, ctx: egui::Context) {
+fn work(romfs: GameDir, language: String, asks: Receiver<Ask>, events: Sender<Event>, ctx: egui::Context) {
     let send = |e: Event| {
         events.send(e).ok();
         ctx.request_repaint();
@@ -182,7 +183,7 @@ struct Lists {
 }
 
 pub struct CharacterState {
-    romfs: Option<PathBuf>,
+    romfs: Option<GameDir>,
     asks: Option<Sender<Ask>>,
     events: Option<Receiver<Event>>,
     editor: Option<Arc<Editor>>,
@@ -281,7 +282,7 @@ fn rgb(c: Color32) -> [u8; 3] {
 }
 
 impl CharacterState {
-    fn start(&mut self, romfs: PathBuf, language: String, folder: PathBuf, ctx: &egui::Context) {
+    fn start(&mut self, romfs: GameDir, language: String, folder: PathBuf, ctx: &egui::Context) {
         let (ask, asks) = flume::unbounded();
         let (event, events) = flume::unbounded();
         self.look = store::load_current(&folder).unwrap_or_default();

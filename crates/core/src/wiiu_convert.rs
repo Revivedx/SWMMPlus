@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow_ext::{Context, Result, bail};
 use fs_err as fs;
+use crate::game_dir::GameDir;
 use roead::{
     Endian,
     byml::Byml,
@@ -115,7 +116,7 @@ struct TexJob {
 
 /// Converts the textures on every core: an HD pack has thousands, and one at a time kept a single core busy
 /// (#12 on SWMMPlus). Each result is written as soon as it's done, so they're never all in memory at once.
-fn convert_textures(jobs: Vec<TexJob>, romfs: Option<&Path>, report: &mut Report) -> Result<()> {
+fn convert_textures(jobs: Vec<TexJob>, romfs: Option<&GameDir>, report: &mut Report) -> Result<()> {
     use rayon::prelude::*;
     struct Done {
         rel_s: String,
@@ -871,10 +872,10 @@ pub fn find(dir: &Path) -> Option<(Option<PathBuf>, Option<PathBuf>)> {
     None
 }
 
-fn game_case(rel: &Path, romfs: Option<&Path>, cache: &mut HashMap<PathBuf, Vec<String>>) -> PathBuf {
+fn game_case(rel: &Path, romfs: Option<&GameDir>, cache: &mut HashMap<String, Vec<String>>) -> PathBuf {
     let Some(romfs) = romfs else { return rel.to_path_buf() };
     let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let mut game_dir = romfs.to_path_buf();
+    let mut game_dir = String::new();
     let mut out = PathBuf::new();
     for (i, part) in parts.iter().enumerate() {
         if i + 1 == parts.len() {
@@ -882,17 +883,13 @@ fn game_case(rel: &Path, romfs: Option<&Path>, cache: &mut HashMap<PathBuf, Vec<
             break;
         }
         let names = cache.entry(game_dir.clone()).or_insert_with(|| {
-            std::fs::read_dir(&game_dir)
-                .map(|rd| {
-                    rd.flatten()
-                        .filter(|e| e.path().is_dir())
-                        .map(|e| e.file_name().to_string_lossy().into_owned())
-                        .collect()
-                })
-                .unwrap_or_default()
+            romfs.list(&game_dir).into_iter().filter(|(_, is_dir)| *is_dir).map(|(name, _)| name).collect()
         });
         let fixed = names.iter().find(|n| n.eq_ignore_ascii_case(part)).cloned().unwrap_or_else(|| part.clone());
-        game_dir.push(&fixed);
+        if !game_dir.is_empty() {
+            game_dir.push('/');
+        }
+        game_dir.push_str(&fixed);
         out.push(&fixed);
     }
     out
@@ -997,7 +994,7 @@ fn fill_empty_actor_packs(dst: &Path, prefix: &str, report: &mut Report) -> Resu
     Ok(())
 }
 
-pub fn convert_mod_with_game(dir: &Path, content_out: &Path, aoc_out: &Path, romfs: Option<&Path>) -> Result<Report> {
+pub fn convert_mod_with_game(dir: &Path, content_out: &Path, aoc_out: &Path, romfs: Option<&GameDir>) -> Result<Report> {
     convert_mod_sharing(dir, content_out, aoc_out, romfs, None)
 }
 
@@ -1005,12 +1002,12 @@ fn convert_mod_sharing(
     dir: &Path,
     content_out: &Path,
     aoc_out: &Path,
-    romfs: Option<&Path>,
+    romfs: Option<&GameDir>,
     base: Option<&Path>,
 ) -> Result<Report> {
     let Some((content, aoc)) = find(dir) else { bail!("No Wii U content or aoc folder in {}", dir.display()) };
     let mut report = Report { game: crate::wiiu_stock::Game::new(romfs), ..Default::default() };
-    let mut case_cache: HashMap<PathBuf, Vec<String>> = HashMap::new();
+    let mut case_cache: HashMap<String, Vec<String>> = HashMap::new();
     let mut in_packs = std::collections::HashSet::new();
     for root in [content.as_ref(), aoc.as_ref()].into_iter().flatten() {
         let mut files = Vec::new();
@@ -1122,7 +1119,7 @@ fn convert_mod_sharing(
     Ok(report)
 }
 
-pub fn convert_bnp_dir(dir: &Path, content: &str, aoc: &str, romfs: Option<&Path>) -> Result<Report> {
+pub fn convert_bnp_dir(dir: &Path, content: &str, aoc: &str, romfs: Option<&GameDir>) -> Result<Report> {
     let mut roots = vec![];
     if let Ok(rd) = std::fs::read_dir(dir.join("options")) {
         roots.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()));

@@ -163,7 +163,7 @@ fn a_tile_reads_back_and_takes_a_new_texture() {
 #[test]
 fn the_steps_on_a_corner_of_the_grid() {
     let t = tempfile::tempdir().unwrap();
-    let (src, work) = (t.path().join("src"), t.path().join("work"));
+    let (src, work) = (t.path().join("romfs").join(TILES), t.path().join("work"));
     fs::create_dir_all(&src).unwrap();
     // A 2 x 2 corner of the grid at every level and a variant of one tile, sizes as 3000 / 840 / 300 / 135 go.
     let sizes = [40u32, 24, 16, 12];
@@ -179,7 +179,7 @@ fn the_steps_on_a_corner_of_the_grid() {
         fs::write(src.join(name), yaz0_store(&make_tile(img, 4))).unwrap();
     }
     let run = |out: &Path, scale| Run {
-        src: src.clone(),
+        src: GameDir::folder(t.path().join("romfs")),
         work: work.clone(),
         out: out.to_path_buf(),
         scale,

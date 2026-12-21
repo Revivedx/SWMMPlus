@@ -12,7 +12,7 @@ use uk_mod::{
     ModPlatform, MultipleOptionGroup, OptionGroup,
 };
 
-use crate::util;
+use crate::{game_dir::GameDir, util};
 
 const MAX_DEPTH: usize = 4;
 const ARCHIVES: &[&str] = ARCHIVE_EXTENSIONS;
@@ -59,6 +59,7 @@ pub fn convert_any(core: &crate::core::Manager, path: &Path, meta: Option<Meta>)
     crate::origin::start();
     CODE_PATCHES.store(false, std::sync::atomic::Ordering::Relaxed);
     CODE.store(false, std::sync::atomic::Ordering::Relaxed);
+    core.follow_game_files()?;
     let packaged = convert_inner(core, path, meta, 0)?;
     note_origin(core, &packaged);
     Ok(packaged)
@@ -358,7 +359,7 @@ fn package(core: &crate::core::Manager, dir: &Path) -> Result<PathBuf> {
     if mode == Endian::Little && crate::wiiu_package::is_wiiu(dir) {
         log::info!("Converting a UKMM package made for Wii U");
         let game = crate::savage_wind::current_game_files(&core.settings()).ok();
-        let report = crate::wiiu_package::convert_dir(dir, game.as_ref().map(|g| g.romfs.as_path()))
+        let report = crate::wiiu_package::convert_dir(dir, game.as_ref().map(|g| &g.romfs))
             .context("Couldn't convert the Wii U package")?;
         crate::wiiu::note_package(report.converted, report.textures, report.stock, report.skipped);
     }
@@ -482,8 +483,8 @@ fn route_dlc_files(game: &crate::savage_wind::GameFiles, content_dst: &Path, aoc
     }
     for file in files_in(content_dst) {
         let rel = file.strip_prefix(content_dst)?.to_path_buf();
-        let in_base = game.romfs.join(&rel).is_file();
-        let in_dlc = game.all_aoc.iter().any(|a| a.join(&rel).is_file());
+        let in_base = game.romfs.is_file(&rel);
+        let in_dlc = game.all_aoc.iter().any(|a| a.is_file(&rel));
         if in_dlc && !in_base {
             let to = aoc_dst.join(&rel);
             if let Some(parent) = to.parent() {
@@ -496,11 +497,16 @@ fn route_dlc_files(game: &crate::savage_wind::GameFiles, content_dst: &Path, aoc
     Ok(())
 }
 
+/// top_names, for a folder of the game's.
+fn game_top_names(dir: &GameDir) -> HashMap<String, String> {
+    dir.list("").into_iter().filter(|(_, is_dir)| *is_dir).map(|(name, _)| (name.to_lowercase(), name)).collect()
+}
+
 fn stock_top_names(game: Option<&crate::savage_wind::GameFiles>) -> HashMap<String, String> {
-    let mut stock_tops = game.map(|g| top_names(&g.romfs)).unwrap_or_default();
+    let mut stock_tops = game.map(|g| game_top_names(&g.romfs)).unwrap_or_default();
     if let Some(game) = game {
         for aoc_dir in &game.all_aoc {
-            for (k, v) in top_names(aoc_dir) {
+            for (k, v) in game_top_names(aoc_dir) {
                 stock_tops.entry(k).or_insert(v);
             }
         }
@@ -755,7 +761,14 @@ fn stage_loose_files(
     }
     log::info!("Matching {} loose files to game paths", loose.len());
     let mut index: HashMap<String, (bool, PathBuf)> = HashMap::new();
-    let add_index = |root: &Path, dlc: bool, index: &mut HashMap<String, (bool, PathBuf)>| {
+    let add_index = |dir: &GameDir, dlc: bool, index: &mut HashMap<String, (bool, PathBuf)>| {
+        let Some(root) = dir.as_folder() else {
+            for (rel, _) in dir.files("") {
+                let rel = PathBuf::from(rel);
+                index.entry(name_of(&rel).to_lowercase()).or_insert((dlc, rel));
+            }
+            return;
+        };
         for entry in jwalk::WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
             if entry.file_type().is_file() {
                 let path = entry.path();
@@ -767,9 +780,9 @@ fn stage_loose_files(
             }
         }
     };
-    add_index(game.romfs.as_path(), false, &mut index);
+    add_index(&game.romfs, false, &mut index);
     for aoc_dir in &game.all_aoc {
-        add_index(aoc_dir.as_path(), true, &mut index);
+        add_index(aoc_dir, true, &mut index);
     }
     let mut count = 0;
     for file in loose {

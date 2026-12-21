@@ -182,6 +182,7 @@ impl DeployLayout {
 pub struct PlatformSettings {
     pub language: Language,
     pub profile: String,
+    #[serde(with = "crate::game_dir::saved_reader")]
     pub dump: Arc<ResourceReader>,
     pub deploy_config: Option<DeployConfig>,
 }

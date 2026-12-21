@@ -94,14 +94,16 @@ impl GameStatus {
                         "SW_Settings_Exe".localize(),
                         exe_text,
                         "SW_Status_GameFiles".localize().trim_end_matches([':', '\u{ff1a}', ' ']),
-                        game.romfs.display(),
+                        game.romfs.path().display(),
                     ),
                 }
             }
             Err(e) => Self {
                 ok: false,
                 can_launch: exe_ok,
-                summary: "SW_Status_NotSetUp".localize().into_owned(),
+                summary: if savage_wind::is_nup_problem(&e) { "SW_Status_NupGone" } else { "SW_Status_NotSetUp" }
+                    .localize()
+                    .into_owned(),
                 detail: format!("{}: {}\n{}", "SW_Settings_Exe".localize(), exe_text, chrome::clean_error(&e)),
             },
         }

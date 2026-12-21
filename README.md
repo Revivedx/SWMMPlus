@@ -39,7 +39,8 @@
   to use them or keep Savage Wind's, which match your keyboard or controller.
 - **Updates itself.** SWMM+ tells you when a new version is out and updates in one click (or `swmm update`);
   your mods, profiles and settings stay.
-- **Works on its own.** SWMM finds Savage Wind for you and never touches your game files.
+- **Works on its own.** SWMM finds Savage Wind for you and never touches your game files, extracted or in a
+  `.nup` file.
 - **Dark and light themes** in 10 languages.
 
 ## Getting started

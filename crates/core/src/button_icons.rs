@@ -20,7 +20,7 @@ use roead::{
 use uk_content::resource::{MergeableResource, ResourceData};
 use uk_mod::unpack::ModReader;
 
-use crate::{mods::Mod, util::HashMap};
+use crate::{game_dir::GameDir, mods::Mod, util::HashMap};
 
 /// The font with the button icons, inside each `Font/Font_*.sbfarc`.
 pub const ICON_FONT: &str = "External_00.bffnt";
@@ -112,7 +112,7 @@ pub fn keep_mod_icons<'a>(mods: impl IntoIterator<Item = &'a Mod>) -> bool {
 /// Gives every merged `Font/Font_*.sbfarc` under `content` the game's own `External_00.bffnt` (from `romfs`). Returns
 /// the archives written again: the path in the merged folder, false (not the DLC's), and the decompressed size now and
 /// in the game, for the ResourceSizeTable.
-pub fn restore_game_icons(content: &Path, romfs: &Path) -> Vec<(String, bool, usize, usize)> {
+pub fn restore_game_icons(content: &Path, romfs: &GameDir) -> Vec<(String, bool, usize, usize)> {
     let mut rewritten = Vec::new();
     let Ok(entries) = std::fs::read_dir(content.join("Font")) else {
         return rewritten;
@@ -123,7 +123,7 @@ pub fn restore_game_icons(content: &Path, romfs: &Path) -> Vec<(String, bool, us
             continue;
         }
         let rel = format!("Font/{name}");
-        match restore_one(&entry.path(), &romfs.join(&rel)) {
+        match restore_one(&entry.path(), romfs, &rel) {
             Ok(Some((size, game_size))) => {
                 log::info!("{rel}: the game's button icons, for Savage Wind to draw the device's own");
                 rewritten.push((rel, false, size, game_size));
@@ -135,12 +135,12 @@ pub fn restore_game_icons(content: &Path, romfs: &Path) -> Vec<(String, bool, us
     rewritten
 }
 
-fn restore_one(merged: &Path, game: &Path) -> anyhow_ext::Result<Option<(usize, usize)>> {
-    if !game.is_file() {
+fn restore_one(merged: &Path, game: &GameDir, rel: &str) -> anyhow_ext::Result<Option<(usize, usize)>> {
+    if !game.is_file(rel) {
         return Ok(None);
     }
     let built = fs::read(merged)?;
-    let stock = fs::read(game)?;
+    let stock = game.read(rel)?;
     let (inner, inner_game) = (decompress_if(&built), decompress_if(&stock));
     let sarc = Sarc::new(inner.as_ref())?;
     let game_sarc = Sarc::new(inner_game.as_ref())?;
@@ -202,7 +202,7 @@ mod tests {
         let modded = sarc(&[(ICON_FONT, b"HD icons, bigger"), ("Normal_00.bffnt", b"HD text")]);
         std::fs::write(romfs.join("Font/Font_US.sbfarc"), compress(&game)).unwrap();
         std::fs::write(content.join("Font/Font_US.sbfarc"), compress(&modded)).unwrap();
-        let rewritten = restore_game_icons(&content, &romfs);
+        let rewritten = restore_game_icons(&content, &GameDir::folder(&romfs));
         assert_eq!(rewritten.len(), 1);
         assert_eq!(rewritten[0].0, "Font/Font_US.sbfarc");
         let merged = std::fs::read(content.join("Font/Font_US.sbfarc")).unwrap();
@@ -211,7 +211,7 @@ mod tests {
         assert_eq!(merged.get_data(ICON_FONT).unwrap(), b"game icons");
         assert_eq!(merged.get_data("Normal_00.bffnt").unwrap(), b"HD text");
         // A second pass has nothing left to do.
-        assert!(restore_game_icons(&content, &romfs).is_empty());
+        assert!(restore_game_icons(&content, &GameDir::folder(&romfs)).is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

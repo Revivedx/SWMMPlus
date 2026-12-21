@@ -2,6 +2,7 @@ use std::path::Path;
 
 use anyhow_ext::{Context, Result};
 
+use crate::game_dir::GameDir;
 use crate::tex::{bntx, bntx_of};
 
 pub const COLUMNS: [char; 12] = ['Z', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
@@ -83,9 +84,8 @@ fn tile_file(level: &str, column: char, row: usize) -> String {
     format!("MapTex{level}_{column}-{row}.sbmaptex")
 }
 
-pub fn read_tile(romfs: &Path, level: &str, column: char, row: usize) -> Result<Image> {
-    let path = romfs.join(MAP_DIR).join(tile_file(level, column, row));
-    let raw = std::fs::read(&path).with_context(|| format!("Could not read {}", path.display()))?;
+pub fn read_tile(romfs: &GameDir, level: &str, column: char, row: usize) -> Result<Image> {
+    let raw = romfs.read(Path::new(MAP_DIR).join(tile_file(level, column, row))).context("Could not read a map tile")?;
     let data = roead::yaz0::decompress_if(&raw);
     let textures = bntx::parse(bntx_of(&data)?)?;
     let texture = textures.first().context("The map tile has no texture")?;
@@ -113,7 +113,7 @@ fn scale_into(tile: &Image, out: &mut Image, left: usize, top: usize, size: usiz
     }
 }
 
-pub fn build(romfs: &Path, tile_size: usize) -> Result<Image> {
+pub fn build(romfs: &GameDir, tile_size: usize) -> Result<Image> {
     let level = if tile_size <= 135 {
         "3"
     } else if tile_size <= 300 {
@@ -150,7 +150,7 @@ struct Area {
 }
 
 pub struct Terrain {
-    romfs: std::path::PathBuf,
+    romfs: GameDir,
     scale: f32,
     max_height: f32,
     areas: Vec<Area>,
@@ -177,11 +177,10 @@ fn pack_name(name: &str) -> Option<String> {
 }
 
 impl Terrain {
-    pub fn open(romfs: &Path) -> Result<Self> {
-        let path = romfs.join(TERRAIN_INDEX);
-        let d = std::fs::read(&path).with_context(|| format!("Could not read {}", path.display()))?;
+    pub fn open(romfs: &GameDir) -> Result<Self> {
+        let d = romfs.read(TERRAIN_INDEX).context("Could not read the terrain index")?;
         if d.get(0..4) != Some(b"TSCB".as_slice()) {
-            anyhow_ext::bail!("{} isn't a terrain index", path.display());
+            anyhow_ext::bail!("{TERRAIN_INDEX} isn't a terrain index");
         }
         let scale = be_f32(&d, 0x10)?;
         let max_height = be_f32(&d, 0x14)?;
@@ -205,7 +204,7 @@ impl Terrain {
         }
         areas.sort_by(|a, b| a.size.total_cmp(&b.size));
         Ok(Self {
-            romfs: romfs.to_path_buf(),
+            romfs: romfs.clone(),
             scale,
             max_height,
             areas,
@@ -219,7 +218,7 @@ impl Terrain {
         }
         let found = (|| {
             let pack = pack_name(name)?;
-            let raw = std::fs::read(self.romfs.join(TERRAIN_DIR).join(format!("{pack}.hght.sstera"))).ok()?;
+            let raw = self.romfs.read(format!("{TERRAIN_DIR}/{pack}.hght.sstera")).ok()?;
             let data = roead::yaz0::decompress_if(&raw);
             let sarc = roead::sarc::Sarc::new(&*data).ok()?;
             let file = sarc.get_data(&format!("{name}.hght"))?;

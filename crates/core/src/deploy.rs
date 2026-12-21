@@ -425,7 +425,7 @@ impl Manager {
         updates: DashMap<String, Option<u32>>,
         rebuilt: std::collections::HashSet<std::string::String>,
         dump: &uk_reader::ResourceReader,
-        game_romfs: Option<&Path>,
+        game_romfs: Option<&crate::game_dir::GameDir>,
     ) -> Result<()> {
         static RSTB_PATH: &str = "System/Resource/ResourceSizeTable.product.srsizetable";
         log::debug!("RSTB updates:\n{:#?}", &updates);
@@ -533,6 +533,10 @@ impl Manager {
             .settings
             .upgrade()
             .context("YIKES, the settings manager is gone")?;
+        // (with every mod off there is nothing to read from the game)
+        if manifest.is_some() || mod_manager.read().mods().next().is_some() {
+            crate::savage_wind::follow_game_files(&settings)?;
+        }
         let settings = settings.try_read()
             .context("Could not read settings")?;
         let dump = settings
@@ -671,7 +675,7 @@ impl Manager {
             rstb_updates,
             rebuilt,
             &dump,
-            game_romfs.as_deref(),
+            game_romfs.as_ref(),
         )?;
         // A partial merge keeps the folder current only if it was before.
         if full_remerge || had_state {

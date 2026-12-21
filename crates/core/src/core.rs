@@ -87,6 +87,11 @@ impl Manager {
         self.settings.write()
     }
 
+    /// savage_wind::follow_game_files, for what converts or merges mods.
+    pub fn follow_game_files(&self) -> Result<()> {
+        crate::savage_wind::follow_game_files(&self.settings)
+    }
+
     #[inline(always)]
     pub fn mod_manager(&self) -> RwLockReadGuard<'_, mods::Manager> {
         self.mod_manager.read()

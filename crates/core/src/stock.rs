@@ -128,9 +128,8 @@ fn restore_sarc(built: &[u8], stock: &[u8], prefix: &str, out: &mut Restored) ->
     changed.then(|| writer.to_binary())
 }
 
-fn restore_file(path: &Path, game: &Path, name: &str, dlc: bool, out: &mut Restored) -> Result<()> {
+fn restore_file(path: &Path, stock: Vec<u8>, name: &str, dlc: bool, out: &mut Restored) -> Result<()> {
     let built = fs::read(path)?;
-    let stock = fs::read(game)?;
     if built == stock {
         return Ok(());
     }
@@ -180,12 +179,16 @@ pub fn restore_merged(
             }
             let rel = file.strip_prefix("Aoc/0010/").unwrap_or(&file);
             let game_file = if dlc {
-                game.all_aoc.iter().rev().map(|a| a.join(rel)).find(|p| p.is_file())
+                game.all_aoc.iter().rev().find(|a| a.is_file(rel))
             } else {
-                Some(game.romfs.join(rel)).filter(|p| p.is_file())
+                Some(&game.romfs).filter(|r| r.is_file(rel))
             };
-            let Some(game_file) = game_file else { continue };
-            if let Err(e) = restore_file(&root.join(&file), &game_file, &file, dlc, &mut out) {
+            let Some(game_dir) = game_file else { continue };
+            let restored = game_dir
+                .read(rel)
+                .map_err(anyhow_ext::Error::from)
+                .and_then(|stock| restore_file(&root.join(&file), stock, &file, dlc, &mut out));
+            if let Err(e) = restored {
                 log::warn!("Couldn't compare {file} with the game's own: {e:?}");
             }
         }

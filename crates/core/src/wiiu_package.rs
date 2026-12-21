@@ -56,7 +56,7 @@ fn rename_list(entries: Vec<(String, bool)>) -> Vec<(String, bool)> {
     entries.into_iter().filter_map(|(f, d)| switch_name_in(&f, &firsts).map(|n| (n, d))).collect()
 }
 
-pub fn convert_dir(dir: &Path, romfs: Option<&Path>) -> Result<Report> {
+pub fn convert_dir(dir: &Path, romfs: Option<&crate::game_dir::GameDir>) -> Result<Report> {
     let decomp = uk_mod::unpack::init_decompressor();
     let mut report = Report { game: crate::wiiu_stock::Game::new(romfs), ..Default::default() };
     let read = |p: &Path| -> Option<ResourceData> {

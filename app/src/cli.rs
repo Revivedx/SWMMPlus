@@ -182,7 +182,11 @@ impl Runner {
                 Ok(done) if done.changed() => settings.save().map(|_| true),
                 Ok(_) => Ok(false),
                 Err(e) => {
-                    eprintln!("Savage Wind isn't set up yet: {e:?}");
+                    if swmm_core::savage_wind::is_nup_problem(&e) {
+                        eprintln!("{e:?}");
+                    } else {
+                        eprintln!("Savage Wind isn't set up yet: {e:?}");
+                    }
                     Ok(false)
                 }
             }
@@ -357,7 +361,7 @@ impl Runner {
 
     fn maphd(&self, args: &Maphd) -> Result<()> {
         let romfs = match &args.romfs {
-            Some(romfs) => romfs.clone(),
+            Some(romfs) => swmm_core::game_dir::GameDir::folder(romfs),
             None => swmm_core::savage_wind::current_game_files(&self.core.settings())?.romfs,
         };
         let only = args

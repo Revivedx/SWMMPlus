@@ -7,11 +7,13 @@ use std::{
 
 use anyhow_ext::{Context, Result};
 use fs_err as fs;
+use parking_lot::RwLock;
 use uk_content::prelude::Endian;
 use uk_reader::ResourceReader;
 
 use uk_content::constants::Language;
 
+use crate::game_dir::{self, GameDir, NupProblem};
 use crate::settings::{DeployConfig, Platform, PlatformSettings, SavageWindSettings, Settings};
 
 pub const OVERLAY_ENV: &str = "SAVAGEWIND_ROMFS_OVERLAY";
@@ -305,11 +307,11 @@ fn appimage_portable_home(exe: &Path) -> Option<PathBuf> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameFiles {
 
-    pub romfs: PathBuf,
+    pub romfs: GameDir,
 
-    pub aoc: Option<PathBuf>,
+    pub aoc: Option<GameDir>,
 
-    pub all_aoc: Vec<PathBuf>,
+    pub all_aoc: Vec<GameDir>,
 
     pub version: Option<String>,
 
@@ -319,7 +321,7 @@ pub struct GameFiles {
 impl GameFiles {
     #[inline]
     /// The folders the game's files are in: the base game's, then the DLC's, newest first.
-    pub fn folders(&self) -> Vec<PathBuf> {
+    pub fn folders(&self) -> Vec<GameDir> {
         let mut folders = vec![self.romfs.clone()];
         folders.extend(self.all_aoc.iter().rev().cloned());
         folders
@@ -344,9 +346,10 @@ impl GameFiles {
     }
 }
 
-fn read_version(path: &Path) -> Option<String> {
-    std::fs::read_to_string(path)
+fn read_version(dir: &GameDir, file: &str) -> Option<String> {
+    dir.read(Path::new("System").join(file))
         .ok()
+        .and_then(|d| String::from_utf8(d).ok())
         .map(|s| s.trim().trim_matches(char::from(0)).to_string())
         .filter(|s| !s.is_empty())
 }
@@ -359,31 +362,41 @@ fn aoc_romfs(dir: &Path) -> Option<PathBuf> {
 
 pub fn game_files(data_root: &Path) -> Result<GameFiles> {
     let extracted = data_root.join("extracted");
-    let romfs = extracted.join("romfs");
-    if !romfs.is_dir() {
+    // A romfs folder is what Savage Wind plays from when there is one. Without it, the .nup it was set up with.
+    let folder = extracted.join("romfs");
+    let nup = if folder.is_dir() { None } else { game_dir::mounted(data_root)? };
+    let romfs = match nup.as_ref() {
+        Some(nup) => GameDir::in_nup(nup, "romfs"),
+        None => folder.is_dir().then(|| GameDir::folder(folder)),
+    };
+    let Some(romfs) = romfs else {
         anyhow_ext::bail!(
             "No game files found in {}. Set up your game files in Savage Wind first (the folder should contain \
              extracted\\romfs).",
             data_root.display()
         );
-    }
-    let version = read_version(&romfs.join("System").join("Version.txt"));
+    };
+    let version = read_version(&romfs, "Version.txt");
     let mut all_aoc = Vec::new();
     for index in 1..=AOC_MAX {
-        if let Some(dir) = aoc_romfs(&extracted.join(format!("aoc{index}"))) {
-            all_aoc.push(dir);
-        }
+        let in_nup = nup.as_ref().and_then(|nup| match index {
+            1 => GameDir::in_nup(nup, "aoc1"),
+            2 => GameDir::in_nup(nup, "aoc2"),
+            _ => None,
+        });
+        let dir = in_nup.or_else(|| aoc_romfs(&extracted.join(format!("aoc{index}"))).map(GameDir::folder));
+        all_aoc.extend(dir);
     }
 
     let aoc = all_aoc
         .iter()
         .rev()
-        .find(|d| d.join("Pack").join("AocMainField.pack").is_file())
+        .find(|d| d.is_file("Pack/AocMainField.pack"))
         .or_else(|| all_aoc.last())
         .cloned();
     let aoc_version = aoc
         .as_ref()
-        .and_then(|d| read_version(&d.join("System").join("AocVersion.txt")));
+        .and_then(|d| read_version(d, "AocVersion.txt"));
     Ok(GameFiles {
         romfs,
         aoc,
@@ -399,15 +412,58 @@ pub fn current_game_files(settings: &Settings) -> Result<GameFiles> {
     game_files(&root)
 }
 
-pub fn build_dump(game: &GameFiles) -> Result<Arc<ResourceReader>> {
+/// Whether the game files are set up, but in a .nup that can't be used now.
+pub fn is_nup_problem(e: &anyhow_ext::Error) -> bool {
+    e.chain().any(|c| c.is::<NupProblem>())
+}
+
+/// What the merger's reader is called for these game files.
+fn dump_host(game: &GameFiles) -> &Path {
+    match (game.romfs.as_folder(), game.aoc.as_ref()) {
+        (Some(romfs), Some(_)) => romfs.parent().unwrap_or(romfs),
+        _ => game.romfs.path(),
+    }
+}
+
+/// Before a merge or a conversion: an error when the game's .nup can't be used now, instead of going on as if there
+/// were no game files. And the merger gets the files Savage Wind plays from now, if it was set up again (from a folder
+/// to a .nup, or the other way round) while SWMM+ was open.
+pub fn follow_game_files(settings: &RwLock<Settings>) -> Result<()> {
+    let (root, game) = {
+        let settings = settings.try_read().context("Could not read settings")?;
+        let game = match current_game_files(&settings) {
+            Ok(game) => game,
+            Err(e) if is_nup_problem(&e) => return Err(e),
+            Err(_) => return Ok(()),
+        };
+        match settings.switch_config.as_ref() {
+            Some(config) if config.dump.source().host_path() != dump_host(&game) => {}
+            _ => return Ok(()),
+        }
+        (data_root(&settings.savage_wind).unwrap_or_default(), game)
+    };
+    let dump = build_dump(&root, &game)?;
+    if let Some(mut settings) = settings.try_write()
+        && let Some(config) = settings.switch_config.as_mut()
+    {
+        log::info!("The game files are in {} now", dump.source().host_path().display());
+        config.dump = dump;
+    }
+    Ok(())
+}
+
+pub fn build_dump(data_root: &Path, game: &GameFiles) -> Result<Arc<ResourceReader>> {
+    let Some(romfs) = game.romfs.as_folder() else {
+        return Ok(Arc::new(game_dir::nup_reader(data_root, game.romfs.path())?));
+    };
     Ok(Arc::new(
         ResourceReader::from_unpacked_dirs(
-            Some(&game.romfs),
+            Some(romfs),
             None::<&Path>,
-            game.aoc.as_ref(),
+            game.aoc.as_ref().and_then(GameDir::as_folder),
             Endian::Little,
         )
-        .with_context(|| format!("Could not read the game files in {}", game.romfs.display()))?,
+        .with_context(|| format!("Could not read the game files in {}", romfs.display()))?,
     ))
 }
 
@@ -466,22 +522,17 @@ pub fn auto_configure(settings: &mut Settings) -> Result<AutoConfig> {
         );
     }
 
-    let expected_host: &Path = match game.aoc.as_ref() {
-        Some(_) => game.romfs.parent().unwrap_or(&game.romfs),
-        None => &game.romfs,
-    };
     let needs_dump = match settings.switch_config.as_ref() {
-        Some(config) => config.dump.source().host_path() != expected_host,
+        Some(config) => config.dump.source().host_path() != dump_host(&game),
         None => true,
     };
-    let language = data_root(&settings.savage_wind)
-        .and_then(|root| game_language(&root))
-        .unwrap_or_default();
+    let root = data_root(&settings.savage_wind).unwrap_or_default();
+    let language = game_language(&root).unwrap_or_default();
     let default_overlay = default_overlay_dir(settings);
     match settings.switch_config.as_mut() {
         Some(config) => {
             if needs_dump {
-                config.dump = build_dump(&game)?;
+                config.dump = build_dump(&root, &game)?;
                 result.configured_dump = true;
             }
             if config.deploy_config.is_none() {
@@ -496,7 +547,7 @@ pub fn auto_configure(settings: &mut Settings) -> Result<AutoConfig> {
             settings.switch_config = Some(PlatformSettings {
                 language,
                 profile: "Default".into(),
-                dump: build_dump(&game)?,
+                dump: build_dump(&root, &game)?,
                 deploy_config: Some(DeployConfig {
                     output: default_overlay,
                     ..Default::default()
@@ -619,6 +670,11 @@ fn created_dirs_record(settings: &Settings) -> PathBuf {
 }
 
 pub fn sync_game_folders(settings: &Settings, overlay: &Path, game: &GameFiles) -> Result<usize> {
+    let Some(romfs) = game.romfs.as_folder() else {
+        // Nothing is made for a .nup: a romfs folder beside its record would be what Savage Wind plays from. The
+        // versions that play from a .nup add a mod's new folders themselves.
+        return Ok(0);
+    };
     let record = created_dirs_record(settings);
     let mut previous: Vec<PathBuf> = std::fs::read_to_string(&record)
         .map(|t| t.lines().filter(|l| !l.is_empty()).map(PathBuf::from).collect())
@@ -630,11 +686,11 @@ pub fn sync_game_folders(settings: &Settings, overlay: &Path, game: &GameFiles) 
     let mut needed: BTreeSet<PathBuf> = BTreeSet::new();
     for issue in validate_overlay(overlay, game) {
         if let Some(rest) = issue.missing_dir.strip_prefix("aoc/0010/") {
-            for aoc in &game.all_aoc {
+            for aoc in game.all_aoc.iter().filter_map(GameDir::as_folder) {
                 needed.insert(aoc.join(rest));
             }
         } else {
-            needed.insert(game.romfs.join(&issue.missing_dir));
+            needed.insert(romfs.join(&issue.missing_dir));
         }
     }
     let mut created: BTreeSet<PathBuf> = previous.into_iter().filter(|p| p.is_dir()).collect();
@@ -792,7 +848,7 @@ pub(crate) fn rstb_name(path: &str) -> String {
     }
 }
 
-fn walk_files(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
+pub(crate) fn walk_files(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.filter_map(|e| e.ok()) {
         let path = entry.path();
@@ -1168,11 +1224,11 @@ pub fn forget_rstb(
     changed
 }
 
-pub fn game_rstb(romfs: &Path) -> Option<RawRstb> {
-    RawRstb::read(&romfs.join(RSTB_PATH))
+pub fn game_rstb(romfs: &GameDir) -> Option<RawRstb> {
+    RawRstb::parse(&romfs.read(RSTB_PATH).ok()?)
 }
 
-pub fn adjust_rstb(table: &mut RawRstb, vanilla: &RawRstb, romfs: &Path) -> usize {
+pub fn adjust_rstb(table: &mut RawRstb, vanilla: &RawRstb, romfs: &GameDir) -> usize {
     let mut raised = 0;
 
     const HUD_LAYOUTS_MAX: u32 = 4 * (0x80 + 0x2000);
@@ -1181,20 +1237,14 @@ pub fn adjust_rstb(table: &mut RawRstb, vanilla: &RawRstb, romfs: &Path) -> usiz
         raised += table.raise("Layout/Common.blarc", base.saturating_add(grow)) as usize;
     }
 
-    let voice_dir = romfs.join("Voice");
     let mut banks: Vec<(String, String, u64)> = Vec::new();
-    if let Ok(langs) = std::fs::read_dir(&voice_dir) {
-        for lang in langs.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()) {
-            let lang_name = lang.file_name().to_string_lossy().to_string();
-            if lang_name.eq_ignore_ascii_case("Common") {
-                continue;
-            }
-            let mut files = Vec::new();
-            walk_files(&lang.path(), &lang.path(), &mut files);
-            for (file, size) in files {
-                if file.ends_with(".bars") {
-                    banks.push((lang_name.clone(), file, size));
-                }
+    for (lang_name, is_dir) in romfs.list("Voice") {
+        if !is_dir || lang_name.eq_ignore_ascii_case("Common") {
+            continue;
+        }
+        for (file, size) in romfs.files(Path::new("Voice").join(&lang_name)) {
+            if file.ends_with(".bars") {
+                banks.push((lang_name.clone(), file, size));
             }
         }
     }
@@ -1215,12 +1265,9 @@ pub fn adjust_rstb(table: &mut RawRstb, vanilla: &RawRstb, romfs: &Path) -> usiz
         }
     }
 
-    let merged_dlc = romfs.join("System").join("AocVersion.txt").is_file()
-        || romfs.join("Pack").join("AocMainField.pack").is_file();
+    let merged_dlc = romfs.is_file("System/AocVersion.txt") || romfs.is_file("Pack/AocMainField.pack");
     if merged_dlc {
-        let mut files = Vec::new();
-        walk_files(romfs, romfs, &mut files);
-        for (file, _) in files {
+        for (file, _) in romfs.files("") {
             let name = rstb_name(&file);
             let aoc = format!("Aoc/0010/{name}");
             if let (Some(base), Some(dlc)) = (vanilla.get(&name), vanilla.get(&aoc)) {
@@ -1243,11 +1290,9 @@ fn sized_from_file(name: &str, vanilla: &RawRstb) -> bool {
 }
 
 /// Takes the entries of such packs out of a table an earlier version wrote.
-fn drop_pack_entries(state: &mut RawRstb, vanilla: &RawRstb, romfs: &Path) {
+fn drop_pack_entries(state: &mut RawRstb, vanilla: &RawRstb, romfs: &GameDir) {
     let mut names = vec!["Pack/AocMainField.pack".to_string()];
-    if let Ok(entries) = std::fs::read_dir(romfs.join("Pack")) {
-        names.extend(entries.filter_map(|e| e.ok()).map(|e| format!("Pack/{}", e.file_name().to_string_lossy())));
-    }
+    names.extend(romfs.list("Pack").into_iter().map(|(name, _)| format!("Pack/{name}")));
     for name in names.iter().flat_map(|n| [n.clone(), format!("Aoc/0010/{n}")]) {
         if sized_from_file(&name, vanilla) && state.remove(&name) {
             log::info!("ResourceSizeTable: {name} has no entry again, as in the game");
@@ -1258,7 +1303,7 @@ fn drop_pack_entries(state: &mut RawRstb, vanilla: &RawRstb, romfs: &Path) {
 pub fn overlay_rstb(
     state: Option<RawRstb>,
     vanilla: &RawRstb,
-    romfs: &Path,
+    romfs: &GameDir,
     updates: impl IntoIterator<Item = (String, Option<u32>, Option<(u32, u32)>)>,
 ) -> (RawRstb, Option<RawRstb>) {
     let mut state = state.unwrap_or_else(|| vanilla.clone());
@@ -1338,9 +1383,9 @@ pub fn validate_overlay(overlay: &Path, game: &GameFiles) -> Vec<OverlayIssue> {
             }
 
             let present = if is_aoc {
-                game.all_aoc.iter().any(|a| a.join(parent).is_dir())
+                game.all_aoc.iter().any(|a| a.is_dir(parent))
             } else {
-                game.romfs.join(parent).is_dir()
+                game.romfs.is_dir(parent)
             };
             if present {
                 continue;
@@ -1380,10 +1425,10 @@ mod tests {
         let parsed = RawRstb::parse(&t.to_bytes()).unwrap();
         assert_eq!(parsed, t);
         assert_eq!(parsed.get("Actor/Pack/A.bactorpack"), Some(150));
-        let (state, deployed) = overlay_rstb(None, &t, Path::new("/nonexistent"), vec![("Actor/Pack/B.bactorpack".to_string(), Some(10), None)]);
+        let (state, deployed) = overlay_rstb(None, &t, &GameDir::folder("/nonexistent"), vec![("Actor/Pack/B.bactorpack".to_string(), Some(10), None)]);
         assert_eq!(state, t);
         assert!(deployed.is_none());
-        let (_, deployed) = overlay_rstb(None, &t, Path::new("/nonexistent"), vec![("Actor/Pack/B.bactorpack".to_string(), Some(300), None)]);
+        let (_, deployed) = overlay_rstb(None, &t, &GameDir::folder("/nonexistent"), vec![("Actor/Pack/B.bactorpack".to_string(), Some(300), None)]);
         assert_eq!(deployed.unwrap().get("Actor/Pack/B.bactorpack"), Some(300));
     }
 
@@ -1421,7 +1466,7 @@ mod tests {
             ("Aoc/0010/Pack/AocMainField.pack".to_string(), Some(50), None),
             ("Model/Link.bfres".to_string(), Some(300), None),
         ];
-        let (state, deployed) = overlay_rstb(None, &game, romfs.path(), updates());
+        let (state, deployed) = overlay_rstb(None, &game, &GameDir::folder(romfs.path()), updates());
         let deployed = deployed.unwrap();
         assert_eq!(deployed.get("Pack/TitleBG.pack"), None);
         assert_eq!(deployed.get("Aoc/0010/Pack/AocMainField.pack"), None);
@@ -1430,7 +1475,7 @@ mod tests {
         // A table from an earlier version with a pack's entry left by a mod turned off since.
         let mut old = game.clone();
         old.set("Pack/TitleBG.pack", 50);
-        let (state, deployed) = overlay_rstb(Some(old), &game, romfs.path(), vec![]);
+        let (state, deployed) = overlay_rstb(Some(old), &game, &GameDir::folder(romfs.path()), vec![]);
         assert_eq!(state, game);
         assert!(deployed.is_none());
     }

@@ -2,7 +2,6 @@
 
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -10,6 +9,7 @@ use anyhow_ext::{Context, Result};
 
 use super::image::Image;
 use crate::{
+    game_dir::GameDir,
     bfres::{model::File, switch_read},
     tex::{self, bntx::Texture},
 };
@@ -21,7 +21,7 @@ pub const PACKED: [&str; 2] = ["Link", "Armor_Default"];
 pub type Images = HashMap<String, Arc<Image>>;
 
 pub struct Game {
-    romfs: PathBuf,
+    romfs: GameDir,
     names: Vec<String>,
     pack: OnceLock<roead::sarc::Sarc<'static>>,
     images: Mutex<HashMap<String, Arc<Images>>>,
@@ -36,13 +36,17 @@ pub struct Choice {
 
 impl Game {
     /// `romfs` is the folder that holds Model, Pack and the rest.
-    pub fn open(romfs: &Path) -> Result<Self> {
-        let mut names: Vec<String> = fs_err::read_dir(romfs.join("Model"))?
-            .flatten()
-            .filter_map(|e| e.file_name().to_str()?.strip_suffix(".sbfres").map(str::to_string))
+    pub fn open(romfs: &GameDir) -> Result<Self> {
+        let mut names: Vec<String> = romfs
+            .list("Model")
+            .into_iter()
+            .filter_map(|(name, _)| name.strip_suffix(".sbfres").map(str::to_string))
             .collect();
+        if names.is_empty() {
+            anyhow_ext::bail!("{}: no models", romfs.path().display());
+        }
         names.sort();
-        Ok(Self { romfs: romfs.into(), names, pack: OnceLock::new(), images: Default::default() })
+        Ok(Self { romfs: romfs.clone(), names, pack: OnceLock::new(), images: Default::default() })
     }
 
     pub fn has(&self, name: &str) -> bool {
@@ -54,14 +58,14 @@ impl Game {
         let base = name.strip_suffix(".Tex").unwrap_or(name);
         let data = if PACKED.contains(&base) {
             if self.pack.get().is_none() {
-                let sarc = roead::sarc::Sarc::new(fs_err::read(self.romfs.join(PACK))?)?;
+                let sarc = roead::sarc::Sarc::new(self.romfs.read(PACK)?)?;
                 let _ = self.pack.set(sarc);
             }
             let path = format!("Model/{name}.sbfres");
             let pack = self.pack.get().context("no pack")?;
             pack.get_data(&path).with_context(|| format!("{PACK} has no {path}"))?.to_vec()
         } else {
-            fs_err::read(self.romfs.join("Model").join(format!("{name}.sbfres")))?
+            self.romfs.read(format!("Model/{name}.sbfres"))?
         };
         Ok(if data.starts_with(b"Yaz0") { roead::yaz0::decompress(&data)? } else { data })
     }
@@ -161,7 +165,7 @@ impl Game {
 
     /// What can be worn on the head: the model and its name in the game's `language` (USen, EUes…).
     pub fn headgear(&self, language: &str) -> Result<Vec<(String, String)>> {
-        let pack = roead::sarc::Sarc::new(fs_err::read(self.romfs.join(format!("Pack/Bootup_{language}.pack")))?)?;
+        let pack = roead::sarc::Sarc::new(self.romfs.read(format!("Pack/Bootup_{language}.pack"))?)?;
         let texts = pack.get_data(&format!("Message/Msg_{language}.product.ssarc")).context("no texts")?;
         let texts = roead::sarc::Sarc::new(roead::yaz0::decompress(texts)?)?;
         let names = texts.get_data("ActorType/ArmorHead.msbt").context("no names of headgear")?;

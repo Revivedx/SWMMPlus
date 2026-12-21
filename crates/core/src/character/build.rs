@@ -96,7 +96,7 @@ fn is_head(m: &Model) -> bool {
 }
 
 impl Editor {
-    pub fn open(romfs: &Path) -> Result<Self> {
+    pub fn open(romfs: &crate::game_dir::GameDir) -> Result<Self> {
         let game = Arc::new(Game::open(romfs)?);
         let link = game.model("Link")?;
         let bare_head = game.model("Armor_Default")?;

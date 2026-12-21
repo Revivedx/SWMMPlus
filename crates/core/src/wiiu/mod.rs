@@ -6,7 +6,7 @@
 
 pub mod tex;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow_ext::Result;
 use parking_lot::Mutex;
@@ -103,15 +103,15 @@ pub fn is_wii_u_tree(root: &Path) -> bool {
 ///
 /// `game` are the folders of the game's own files, the base game's first: what a conversion completes or compares
 /// against comes from there.
-pub fn convert_tree(root: &Path, game: &[PathBuf]) -> Result<Report> {
+pub fn convert_tree(root: &Path, game: &[crate::game_dir::GameDir]) -> Result<Report> {
     convert_tree_to(root, "content", "aoc/0010", game)
 }
 
 /// convert_tree, with the converted files put in `content` and `aoc` (the Switch's folders for a BNP, whose logs
 /// are processed after the conversion).
-pub fn convert_tree_to(root: &Path, content: &str, aoc: &str, game: &[PathBuf]) -> Result<Report> {
+pub fn convert_tree_to(root: &Path, content: &str, aoc: &str, game: &[crate::game_dir::GameDir]) -> Result<Report> {
     crate::origin::is_wii_u();
-    let romfs = game.first().map(PathBuf::as_path);
+    let romfs = game.first();
     let done = crate::wiiu_convert::convert_bnp_dir(root, content, aoc, romfs)?;
     let report = Report {
         converted: done.converted,
