@@ -29,7 +29,7 @@
   the Wii U game are converted for Savage Wind when you install the mod.
 - **Mods with code.** Mods that bring a code module (`exefs/subsdk9`, such as Navi) or patches to the game's code
   (`.pchtxt`, `.ips`) install like any other, and Savage Wind builds their code on your PC. They have to be made for
-  version 1.9.0 of the game. Needs Savage Wind newer than 0.7.1 (a Nightly build for now).
+  version 1.9.0 of the game. Needs Savage Wind 0.7.2 or later.
 - **Colour LUTs.** Browse the free LUTs of the [Free LUT Mega Vault](https://github.com/Hoggormino/free-lut-mega-vault)
   folder by folder, or add your own, preview them on Savage Wind screenshots and turn one on in the game in one click.
 - **Profiles** for different mod setups, with your own load order. Share one as a modpack file, or import one.
@@ -42,6 +42,18 @@
 - **Works on its own.** SWMM finds Savage Wind for you and never touches your game files, extracted or in a
   `.nup` file.
 - **Dark and light themes** in 10 languages.
+
+## What you need
+
+- **Savage Wind**, set up with your own copy of the game, version 1.9.0. SWMM+ reads the same game files Savage Wind
+  plays from, and there is nothing to choose in SWMM+:
+  - **Extracted folders:** `exefs` and `romfs`, and `aoc1` and `aoc2` if you have the DLC.
+  - **A NUP file (`.nup`):** version 1.9.0 with its update in it, and both DLC or none. Needs Savage Wind newer than
+    0.7.2 and SWMM+ 1.4.0 or later. Keep the file where it is: if you move or rename it, choose it again in Savage Wind
+    Configuration.
+- **For mods that change or add DLC files:** the game's DLC.
+
+SWMM+ comes with no game files and can't get them for you.
 
 ## Getting started
 
