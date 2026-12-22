@@ -1,0 +1,20 @@
+[package]
+name = "rstb"
+version = "1.0.0"
+description = "rstb, as SWMM+ uses it (README-SWMM.md)"
+license = "MIT"
+edition = "2021"
+
+[features]
+json = ["upstream/json"]
+botw-data = ["upstream/botw-data"]
+complex = ["upstream/complex"]
+
+[dependencies]
+# The same commit SWMM+ used before, GingerAvalanche/rstb-rust f579d05. It has to be named by another address of the
+# same project on GitHub: the top Cargo.toml puts this crate in place of everything at GingerAvalanche's.
+upstream = { package = "rstb", git = "https://github.com/NiceneNerd/rstb-rust.git", rev = "f579d0519b71dc351c860f3c99a3cc20e7354929" }
+log = "0.4"
+
+[dev-dependencies]
+roead = { git = "https://github.com/GingerAvalanche/roead.git" }

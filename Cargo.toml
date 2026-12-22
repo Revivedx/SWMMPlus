@@ -5,6 +5,7 @@ members = [
     "app",
     "crates/core",
     "crates/i18n",
+    "crates/rstb",
     "crates/widgets",
 ]
 
@@ -68,3 +69,7 @@ mmap-rs = { path = "crates/mmap-rs" }
 # uk-content from UKMM with SWMM+'s fixes to merging (crates/ukmm/README.md)
 [patch."https://github.com/ustruct/ukmm"]
 uk-content = { path = "crates/ukmm/uk-content" }
+
+# rstb, except that a file it can't read doesn't stop the merge (crates/rstb/README-SWMM.md)
+[patch."https://github.com/GingerAvalanche/rstb-rust.git"]
+rstb = { path = "crates/rstb" }

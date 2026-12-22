@@ -4871,7 +4871,16 @@ checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 [[package]]
 name = "rstb"
 version = "1.0.0"
-source = "git+https://github.com/GingerAvalanche/rstb-rust.git?branch=chemical#f579d0519b71dc351c860f3c99a3cc20e7354929"
+dependencies = [
+ "log",
+ "roead 1.0.0 (git+https://github.com/GingerAvalanche/roead.git)",
+ "rstb 1.0.0 (git+https://github.com/NiceneNerd/rstb-rust.git?rev=f579d0519b71dc351c860f3c99a3cc20e7354929)",
+]
+
+[[package]]
+name = "rstb"
+version = "1.0.0"
+source = "git+https://github.com/NiceneNerd/rstb-rust.git?rev=f579d0519b71dc351c860f3c99a3cc20e7354929#f579d0519b71dc351c860f3c99a3cc20e7354929"
 dependencies = [
  "crc",
  "dirs2",
@@ -5594,7 +5603,7 @@ dependencies = [
  "rayon",
  "remove_dir_all",
  "roead 1.0.0 (git+https://github.com/GingerAvalanche/roead.git)",
- "rstb",
+ "rstb 1.0.0",
  "rustc-hash",
  "sanitise-file-name",
  "serde",
@@ -6059,7 +6068,7 @@ dependencies = [
  "minicbor-ser",
  "msyt",
  "roead 1.0.0 (git+https://github.com/GingerAvalanche/roead.git)",
- "rstb",
+ "rstb 1.0.0",
  "rustc-hash",
  "serde",
  "serde_json",
@@ -6114,7 +6123,7 @@ dependencies = [
  "piz",
  "rayon",
  "roead 1.0.0 (git+https://github.com/GingerAvalanche/roead.git)",
- "rstb",
+ "rstb 1.0.0",
  "sanitise-file-name",
  "serde",
  "serde_json",
