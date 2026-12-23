@@ -647,6 +647,8 @@ impl Manager {
                 rewritten.retain(|r| r.0 != table.0);
                 rewritten.push(table);
             }
+            // No actor of the game with less memory than the game gives it (rebase.rs, #33).
+            crate::rebase::keep_actor_sizes(&out_dir.join(content), &game.romfs);
             // A mod's own button icons stay only when the player chose them (button_icons.rs).
             let mods: Vec<_> = mod_manager.read().mods().collect();
             if !crate::button_icons::keep_mod_icons(&mods) {

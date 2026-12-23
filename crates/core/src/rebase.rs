@@ -17,7 +17,8 @@
 //! - a text that is the old version's and not the mod's work gives way to the game's (see [`crate::texts`]).
 //!
 //! Only files the player's version changed since 1.6.0 are touched. BNPs and packaged mods don't need this: they
-//! carry their changes, not whole files.
+//! carry their changes, not whole files. Memory sizes are checked again after the merge, for every kind of mod
+//! ([`keep_actor_sizes`]).
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -86,6 +87,10 @@ fn actor_name(actor: &Byml) -> Option<&str> {
     actor.as_map().ok()?.get("name")?.as_string().ok().map(|s| s.as_str())
 }
 
+fn actor_kind(actor: &Byml) -> Option<&str> {
+    actor.as_map().ok()?.get("profile")?.as_string().ok().map(|s| s.as_str())
+}
+
 fn actor_size(actor: &Byml) -> Option<i64> {
     actor.as_map().ok()?.get("instSize")?.as_int::<i64>().ok()
 }
@@ -137,6 +142,92 @@ pub fn actor_info(theirs: &[u8], game: &[u8], report: &mut Report) -> Result<Opt
     report.actors_kept += kept;
     report.actor_sizes += sizes;
     Ok(Some(repacked(theirs, table.to_binary(endian_of(&mod_data)))))
+}
+
+/// After the merge: no actor keeps a memory size the game's code can't make it with.
+///
+/// The size (`instSize`) is the room the game sets aside for all of an actor's code and parameters while it is made.
+/// BNPs and packaged mods carry only what they change, so `rebase_tree` doesn't see their sizes. In #33 the game
+/// closed on the loading screen while it made trousers that a mod adds, out of the room their size gave them: about
+/// half of what the game's own get, as Wii U sizes are. An actor of the game gets at least the game's own size.
+/// One that the mod adds has none to compare with: under the smallest of the game's actors of its kind (`profile`)
+/// it is taken for a Wii U size and converted like one. Bigger sizes stay as the mod has them. Returns the names of
+/// the actors that got more.
+pub fn keep_actor_sizes(content: &Path, game: &crate::game_dir::GameDir) -> Vec<String> {
+    const TABLE: &str = "Actor/ActorInfo.product.sbyml";
+    let merged = content.join(TABLE);
+    if !merged.is_file() {
+        return Vec::new();
+    }
+    let raised = (|| -> Result<Vec<String>> {
+        let built = fs::read(&merged)?;
+        let Some((data, raised)) = with_game_sizes(&built, &game.read(TABLE)?)? else { return Ok(Vec::new()) };
+        // (a new file: the old one can be a hard link into the folder Savage Wind is reading)
+        fs::remove_file(&merged)?;
+        fs::write(&merged, data)?;
+        Ok(raised)
+    })();
+    match raised {
+        Ok(raised) => {
+            if !raised.is_empty() {
+                log::info!(
+                    "{} actors had less memory in the mods than the game needs, and got more: {}",
+                    raised.len(),
+                    raised.join(", ")
+                );
+            }
+            raised
+        }
+        Err(e) => {
+            log::warn!("Couldn't check the actors' memory sizes against the game's: {e:?}");
+            Vec::new()
+        }
+    }
+}
+
+/// A table of actors with no size too small for the game, and the actors that changed; None if none did.
+fn with_game_sizes(built: &[u8], game: &[u8]) -> Result<Option<(Vec<u8>, Vec<String>)>> {
+    let (data, game_data) = (decompress_if(built), decompress_if(game));
+    let mut table = Byml::from_binary(&data).context("The merged actor table can't be read")?;
+    let game_table = Byml::from_binary(&game_data).context("The game's actor table can't be read")?;
+    let game_actors = game_table.as_map()?.get("Actors").context("No actors")?.as_array()?;
+    let sizes: BTreeMap<&str, &Byml> =
+        game_actors.iter().filter_map(|a| Some((actor_name(a)?, a.as_map().ok()?.get("instSize")?))).collect();
+    let mut least: BTreeMap<&str, i64> = BTreeMap::new();
+    for actor in game_actors {
+        if let (Some(kind), Some(size)) = (actor_kind(actor), actor_size(actor)) {
+            least.entry(kind).and_modify(|l| *l = size.min(*l)).or_insert(size);
+        }
+    }
+    let convert = crate::actor_size::Sizes::new(&game_data);
+    let mut raised = Vec::new();
+    for actor in table.as_mut_map()?.get_mut("Actors").context("No actors")?.as_mut_array()?.iter_mut() {
+        let Some(name) = actor_name(actor).map(String::from) else { continue };
+        let Some(size) = sizes.get(name.as_str()) else {
+            // (one the mod adds)
+            let least = actor_kind(actor).and_then(|kind| least.get(kind)).copied();
+            let (Some(mine), Some(least)) = (actor_size(actor), least) else { continue };
+            if mine > 0 && mine < least {
+                if let Some(convert) = &convert {
+                    convert.convert_entry(crate::wiiu_stock::crc32(name.as_bytes()), actor);
+                }
+                let size = actor_size(actor).unwrap_or(0).max(least);
+                actor.as_mut_map()?.insert("instSize".into(), Byml::I32(size as i32));
+                raised.push(name);
+            }
+            continue;
+        };
+        let Some(theirs) = size.as_int::<i64>().ok() else { continue };
+        // (an actor with no size at all gets the game's small default)
+        if actor_size(actor).is_none_or(|mine| mine < theirs) {
+            actor.as_mut_map()?.insert("instSize".into(), (*size).clone());
+            raised.push(name);
+        }
+    }
+    if raised.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((repacked(built, table.to_binary(endian_of(&data))), raised)))
 }
 
 fn flag_name(flag: &Byml) -> Option<&str> {
@@ -458,6 +549,75 @@ mod tests {
         // Nothing to do against the same version.
         assert!(actor_info(&out, &game_with, &mut report).unwrap().is_none());
         assert!(actor_info(&game, &game, &mut report).unwrap().is_none());
+    }
+
+    #[test]
+    fn no_merged_actor_has_less_memory_than_the_games() {
+        let game = compress(actors(&[("TBox_Field_Stone", 112072), ("Same", 120), ("Bigger", 400), ("NoSize", 70)]));
+        let mut table = Byml::from_binary(actors(&[
+            ("TBox_Field_Stone", 44048),
+            ("Same", 120),
+            ("Bigger", 999),
+            ("Mod", 10),
+            ("NoSize", 0),
+        ]))
+        .unwrap();
+        let list = table.as_mut_map().unwrap().get_mut("Actors").unwrap().as_mut_array().unwrap();
+        list[4].as_mut_map().unwrap().remove("instSize");
+        let built = compress(table.to_binary(roead::Endian::Little));
+
+        let folder = tempfile::tempdir().unwrap();
+        let (content, romfs) = (folder.path().join("merged"), folder.path().join("romfs"));
+        for (root, data) in [(&content, &built), (&romfs, &game)] {
+            std::fs::create_dir_all(root.join("Actor")).unwrap();
+            std::fs::write(root.join("Actor/ActorInfo.product.sbyml"), data).unwrap();
+        }
+        let romfs = crate::game_dir::GameDir::folder(romfs);
+        assert_eq!(keep_actor_sizes(&content, &romfs), ["TBox_Field_Stone", "NoSize"]);
+        let out = std::fs::read(content.join("Actor/ActorInfo.product.sbyml")).unwrap();
+        assert!(out.starts_with(b"Yaz0"));
+        let table = Byml::from_binary(decompress_if(&out)).unwrap();
+        let list = table.as_map().unwrap()["Actors"].as_array().unwrap();
+        let size = |name: &str| list.iter().find(|a| actor_name(a) == Some(name)).and_then(actor_size);
+        assert_eq!(
+            [size("TBox_Field_Stone"), size("Same"), size("Bigger"), size("Mod"), size("NoSize")],
+            [Some(112072), Some(120), Some(999), Some(10), Some(70)]
+        );
+        // Nothing left to do, and the file isn't written again; no table merged, nothing to check.
+        assert!(keep_actor_sizes(&content, &romfs).is_empty());
+        assert_eq!(std::fs::read(content.join("Actor/ActorInfo.product.sbyml")).unwrap(), out);
+        assert!(keep_actor_sizes(&folder.path().join("none"), &romfs).is_empty());
+    }
+
+    #[test]
+    fn an_armour_the_mod_adds_has_the_memory_of_its_kind() {
+        let table = |list: &[(&str, &str, i32)]| {
+            let list = list.iter().map(|(name, kind, size)| {
+                map(&[
+                    ("name", Byml::String((*name).into())),
+                    ("profile", Byml::String((*kind).into())),
+                    ("instSize", Byml::I32(*size)),
+                ])
+            });
+            compress(map(&[("Actors", Byml::Array(list.collect()))]).to_binary(roead::Endian::Little))
+        };
+        let game = table(&[("Trousers", "ArmorLower", 126528), ("Shorts", "ArmorLower", 82040), ("Rock", "Map", 90)]);
+        let built = table(&[
+            ("Trousers", "ArmorLower", 126528),
+            ("Shorts", "ArmorLower", 82040),
+            ("Rock", "Map", 90),
+            ("Armor_0443_Lower", "ArmorLower", 41720),
+            ("Armor_0444_Lower", "ArmorLower", 82048),
+            ("Statue", "NewKind", 5),
+        ]);
+        let (data, raised) = with_game_sizes(&built, &game).unwrap().unwrap();
+        assert_eq!(raised, ["Armor_0443_Lower"]);
+        let table = Byml::from_binary(decompress_if(&data)).unwrap();
+        let list = table.as_map().unwrap()["Actors"].as_array().unwrap();
+        let sizes: Vec<_> = list.iter().filter_map(actor_size).collect();
+        assert!(sizes[3] >= 82040);
+        assert_eq!((sizes[4], sizes[5]), (82048, 5));
+        assert!(with_game_sizes(&data, &game).unwrap().is_none());
     }
 
     fn flag(name: &str) -> Byml {
