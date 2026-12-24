@@ -10,10 +10,33 @@ use std::{
 
 use anyhow_ext::{Context, Result};
 use fs_err as fs;
+use sha2::{Digest, Sha256};
 
 use crate::mods::Mod;
 
 pub const DIR: &str = "savagewind-code";
+
+/// The modules made for another version of the game that Savage Wind brings to 1.9.0, by SHA-256, and that version.
+/// Savage Wind's own list is runtime/codemods_old.h. Such a module goes in a folder with the version's name inside the
+/// mod's: a Savage Wind from before the list doesn't look there, and would close as it starts with the module.
+const BROUGHT: &[(&str, &str)] = &[
+    // Faster Master Cycle Zero 1.0 (SavageWindRecomp#1873)
+    ("b531b825e20c409649421ec46f49f9734f427fc642b6b4c3a9706e309ce29123", "1.6.0"),
+];
+
+/// The version of the game a module on the list was made for.
+fn brought_from(list: &[(&str, &'static str)], data: &[u8]) -> Option<&'static str> {
+    let hash = format!("{:x}", Sha256::digest(data));
+    list.iter().find(|(sha, _)| *sha == hash).map(|(_, version)| *version)
+}
+
+/// Where a mod's module or patches go in its folder of the overlay.
+fn place_in(list: &[(&str, &'static str)], name: &str, data: &[u8]) -> PathBuf {
+    match brought_from(list, data) {
+        Some(version) => Path::new(version).join(name),
+        None => PathBuf::from(name),
+    }
+}
 
 /// Whether a file name is one of a mod's module. The game has a `subsdk0` of its own.
 fn is_module_name(name: &str) -> bool {
@@ -73,7 +96,11 @@ fn find_modules(files: &[PathBuf], patches: &[PathBuf]) -> Option<Vec<(String, V
         }
     }
     // Its hooks are addresses in one version of the game: in another they land in unrelated code, and the game closes.
-    if unique.len() == 1 && for_another_version(Path::new(&unique[0].0), files) {
+    // Savage Wind can bring a few to this one.
+    if unique.len() == 1
+        && !unique[0].1.iter().all(|(_, data)| brought_from(BROUGHT, data).is_some())
+        && for_another_version(Path::new(&unique[0].0), files)
+    {
         return None;
     }
     (unique.len() == 1).then(|| unique.remove(0).1)
@@ -182,7 +209,7 @@ pub fn write(content: &Path, mods: &[Mod]) -> Result<()> {
         }
         log::info!("{} brings code for Savage Wind", mod_.meta.name);
         let dir = root.join(folder_name(number + 1, &mod_.meta.name));
-        wanted.extend(modules.into_iter().map(|(name, data)| (dir.join(name), data)));
+        wanted.extend(modules.into_iter().map(|(name, data)| (dir.join(place_in(BROUGHT, &name, &data)), data)));
     }
     if root.is_dir() {
         for file in crate::import::files_in(&root) {
@@ -260,6 +287,15 @@ mod tests {
         assert!(!left_out("Fixed in version 1.6.0 of this mod"));
         assert!(!left_out("A gearbox"));
         assert!(find(&[old]).is_none());
+    }
+
+    #[test]
+    fn a_module_savage_wind_brings_over_goes_apart() {
+        let hash = format!("{:x}", Sha256::digest(b"NSO0old"));
+        let list = [(hash.as_str(), "1.6.0")];
+        assert_eq!(place_in(&list, "subsdk8", b"NSO0old"), Path::new("1.6.0").join("subsdk8"));
+        assert_eq!(place_in(&list, "subsdk8", b"NSO0new"), PathBuf::from("subsdk8"));
+        assert!(BROUGHT.iter().all(|(sha, _)| sha.len() == 64 && !sha.bytes().any(|b| b.is_ascii_uppercase())));
     }
 
     #[test]
