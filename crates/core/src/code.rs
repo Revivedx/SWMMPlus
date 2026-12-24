@@ -72,7 +72,44 @@ fn find_modules(files: &[PathBuf], patches: &[PathBuf]) -> Option<Vec<(String, V
             unique.retain(|(dir, _)| dir.contains("1.9.0") || dir.contains("190"));
         }
     }
+    // Its hooks are addresses in one version of the game: in another they land in unrelated code, and the game closes.
+    if unique.len() == 1 && for_another_version(Path::new(&unique[0].0), files) {
+        return None;
+    }
     (unique.len() == 1).then(|| unique.remove(0).1)
+}
+
+/// Whether a mod says its only module is for a version of the game that isn't 1.9.0: by its folder's name, or by a line
+/// about the game in a text file that comes with it ("Breath of the Wild version 1.6.0").
+fn for_another_version(dir: &Path, files: &[PathBuf]) -> bool {
+    const OTHERS: [&str; 8] = ["1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.8.0", "1.8.2"];
+    if dir.to_string_lossy().contains("1.9.0") {
+        return false;
+    }
+    if dir.components().any(|c| OTHERS.contains(&c.as_os_str().to_string_lossy().as_ref())) {
+        return true;
+    }
+    let mut other = false;
+    for file in files {
+        let name = name_of(file).to_lowercase();
+        let small = fs::metadata(file).is_ok_and(|m| m.len() <= 1 << 18);
+        if !small || !(name.ends_with(".txt") || name.ends_with(".md")) {
+            continue;
+        }
+        let Ok(text) = fs::read(file) else { continue };
+        let text = String::from_utf8_lossy(&text).to_lowercase();
+        if text.contains("1.9.0") {
+            return false;
+        }
+        // (a line can also give the mod's own version: "BotW Navi v1.6.0")
+        other |= text.lines().any(|line| {
+            ["breath of the wild", "botw", "game"].iter().any(|game| line.contains(game))
+                && OTHERS.iter().any(|v| {
+                    ["version ", "update ", "wild ", "game "].iter().any(|word| line.contains(&format!("{word}{v}")))
+                })
+        });
+    }
+    other
 }
 
 /// What a mod's package may have in its code folder.
@@ -205,6 +242,24 @@ mod tests {
         assert_eq!(found(&[&other, &ours]), Some(vec![("subsdk9".into(), b"NSO0d".to_vec())]));
         assert_eq!(found(&[&a, &other]), None);
         assert_eq!(found(&[&game]), None);
+    }
+
+    #[test]
+    fn a_module_for_another_version_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = module(dir.path(), "Bike/exefs/subsdk8", b"NSO0a");
+        let old = module(dir.path(), "1.6.0/exefs/subsdk8", b"NSO0a");
+        let left_out = |text: &str| {
+            let readme = module(dir.path(), "README.txt", text.as_bytes());
+            find(&[a.clone(), readme]).is_none()
+        };
+        assert!(left_out("- Breath of the Wild version 1.6.0 (Switch). Other versions will not work."));
+        assert!(left_out("Needs game version 1.8.2"));
+        assert!(!left_out("Breath of the Wild version 1.6.0 or 1.9.0"));
+        assert!(!left_out("BotW Bike v1.6.0"));
+        assert!(!left_out("Fixed in version 1.6.0 of this mod"));
+        assert!(!left_out("A gearbox"));
+        assert!(find(&[old]).is_none());
     }
 
     #[test]
