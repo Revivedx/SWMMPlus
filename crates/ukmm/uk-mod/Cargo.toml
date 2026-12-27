@@ -1,0 +1,47 @@
+[package]
+name = "uk-mod"
+edition = "2021"
+version = "0.17.1"
+
+[dependencies]
+anyhow = { version = "1" }
+anyhow_ext = { version = "0.2.1" }
+dashmap = { version = "6" }
+fs-err = { version = "2.9" }
+log = { version = "0.4.17" }
+indexmap = { version = "2.2.6", features = ["serde"] }
+join_str = { version = "0.1.0" }
+jwalk = { version = "0.8.1" }
+lenient_semver = { version = "0.4.2", features = ["version_serde"] }
+minicbor-ser = { version = "0.2.0" }
+parking_lot = { version = "0.12.1" }
+path-slash = { version = "0.2.1" }
+rayon = { version = "1.6" }
+roead = { git = "https://github.com/GingerAvalanche/roead.git", features = ["with-serde"] }
+rstb = { git = "https://github.com/GingerAvalanche/rstb-rust.git", branch = "chemical", features = ["complex", "botw-data"] }
+sanitise-file-name = { version = "1" }
+serde = { version = "1" }
+serde_with = { version = "3" }
+serde_json = { version = "1" }
+serde_yaml = { version = "0.9.13" }
+smartstring = { version = "1" }
+typetag = { version = "0.2.1" }
+zip = { version = "2.1", default-features = false, features = ["deflate"] }
+zstd = { version = "0.13.1", features = ["experimental"] }
+
+botw-utils = { git = "https://github.com/GingerAvalanche/botw-utils-rust.git" }
+configparser = "3.0.1"
+enum_dispatch = "0.3.8"
+mmap-rs = "0.6.1"
+ouroboros = "0.18.4"
+piz = "0.5.1"
+uk-content = { path = "../uk-content" }
+uk-reader = { git = "https://github.com/ustruct/ukmm", branch = "swmm" }
+uk-util = { git = "https://github.com/ustruct/ukmm", branch = "swmm" }
+
+[build-dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+env_logger = "0.11.3"

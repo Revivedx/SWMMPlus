@@ -826,7 +826,7 @@ impl ResourceData {
             } else if is_mergeable_sarc(name, &data) {
                 Ok(ResourceData::Sarc(SarcMap::from_binary(data)?))
             } else {
-                Ok(ResourceData::Binary(data.to_vec()))
+                Ok(ResourceData::Binary(data.into_owned()))
             }
         }
         inner(name.as_ref(), data.into())

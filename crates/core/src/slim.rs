@@ -9,6 +9,7 @@ use anyhow_ext::{Context, Result};
 use uk_content::{
     canonicalize,
     layout::{LayoutArchive, bntx::Bntx},
+    prelude::Resource,
     resource::{MergeableResource, ResourceData},
 };
 use uk_mod::Manifest;
@@ -36,10 +37,22 @@ pub fn is_slim(path: &Path) -> bool {
         .is_some_and(|z| z.comment() == MARK.as_bytes())
 }
 
-fn stock_bytes(dump: &ResourceReader, canon: &str) -> Option<Vec<u8>> {
-    dump.get_bytes_uncached(canon)
-        .ok()
-        .map(|d| roead::yaz0::decompress_if(&d).into_owned())
+/// The size of one of the game's files once decompressed: what its Yaz0 header says, or its own.
+fn stock_size(data: &[u8]) -> u64 {
+    match data {
+        [b'Y', b'a', b'z', b'0', a, b, c, d, ..] => u32::from_be_bytes([*a, *b, *c, *d]) as u64,
+        _ => data.len() as u64,
+    }
+}
+
+/// Whether a package's file can be the game's own, from the start of it: each byte takes one or two there. An HD
+/// texture can't, so it isn't read whole and decompressed, twice its size in memory, to find that out (#37).
+fn may_be_stock(head: &[u8], stock: &[u8]) -> bool {
+    let size = stock_size(stock);
+    match uk_mod::zstd::zstd_safe::get_frame_content_size(head) {
+        Ok(Some(packed)) => packed >= size && packed <= size * 2 + 64,
+        _ => true,
+    }
 }
 
 pub fn slim_layout(la: &mut LayoutArchive, stock: &LayoutArchive, s: &mut Slimmed) {
@@ -96,7 +109,23 @@ pub fn slim_mod(path: &Path, dump: &ResourceReader) -> Result<Slimmed> {
         if f.is_dir() || name.ends_with(".yml") || name.ends_with("thumb.jpg") {
             continue;
         }
-        let mut buf = Vec::with_capacity(f.size() as usize);
+        let (prefix, canon) = split_option(&name);
+        if !prefix.is_empty() && in_root.contains(&canon) {
+            continue;
+        }
+        let size = f.size() as usize;
+        let mut buf = Vec::new();
+        (&mut f).take(18).read_to_end(&mut buf)?;
+        // Besides the layout archives, only a file the same as the game's matters here.
+        let stock = if LayoutArchive::path_matches(&canon) {
+            None
+        } else {
+            match dump.get_bytes_uncached(&canon) {
+                Ok(stock) if may_be_stock(&buf, &stock) => Some(stock),
+                _ => continue,
+            }
+        };
+        buf.reserve(size.saturating_sub(buf.len()));
         f.read_to_end(&mut buf)?;
         let raw = {
             let mut d = decomp.lock();
@@ -106,14 +135,13 @@ pub fn slim_mod(path: &Path, dump: &ResourceReader) -> Result<Slimmed> {
                 None => continue,
             }
         };
+        drop(buf);
         let Ok(res) = minicbor_ser::from_slice::<ResourceData>(&raw) else { continue };
-        let (prefix, canon) = split_option(&name);
-        if !prefix.is_empty() && in_root.contains(&canon) {
-            continue;
-        }
+        drop(raw);  // (as big as the file or bigger, and some HD textures are over 300 MB)
         match res {
             ResourceData::Binary(data) => {
-                if stock_bytes(dump, &canon).is_some_and(|stock| stock == data) {
+                let stock = stock.or_else(|| dump.get_bytes_uncached(&canon).ok());
+                if stock.is_some_and(|stock| *roead::yaz0::decompress_if(&stock) == *data) {
                     s.files += 1;
                     replaced.insert(name, None);
                     dropped.entry(prefix).or_default().insert(canon);
@@ -170,4 +198,24 @@ pub fn slim_mod(path: &Path, dump: &ResourceReader) -> Result<Slimmed> {
     drop(zip);
     fs::rename(&tmp, path).context("Failed to replace the mod package")?;
     Ok(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_of_the_games_file_is_never_skipped_for_its_size() {
+        // All zeros take one byte each in the package, 0xFF two: the two ends of what a copy can take.
+        for (byte, len) in [(0u8, 4usize), (0xFF, 4), (0, 100_000), (0xFF, 100_000), (0x17, 70_000), (0x18, 70_000)] {
+            let data = vec![byte; len];
+            let raw = minicbor_ser::to_vec(&ResourceData::Binary(data.clone())).unwrap();
+            let packed = uk_mod::zstd::bulk::compress(&raw, 8).unwrap();
+            let head = &packed[..packed.len().min(18)];
+            assert!(may_be_stock(head, &data));
+            assert!(may_be_stock(head, &roead::yaz0::compress(&data)));
+            assert!(!may_be_stock(head, &vec![byte; len * 4 + 100]));
+            assert!(len < 1000 || !may_be_stock(head, &data[..len / 4]));
+        }
+    }
 }

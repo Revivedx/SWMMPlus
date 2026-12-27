@@ -66,9 +66,10 @@ piz = { path = "crates/piz" }
 # mmap-rs 0.6.1 with one fix (crates/mmap-rs/src/os_impl/windows.rs, map): see crates/mmap-rs/README-SWMM.md
 mmap-rs = { path = "crates/mmap-rs" }
 
-# uk-content from UKMM with SWMM+'s fixes to merging (crates/ukmm/README.md)
+# uk-content and uk-mod from UKMM with SWMM+'s fixes to merging and packaging (crates/ukmm/README.md)
 [patch."https://github.com/ustruct/ukmm"]
 uk-content = { path = "crates/ukmm/uk-content" }
+uk-mod = { path = "crates/ukmm/uk-mod" }
 
 # rstb, except that a file it can't read doesn't stop the merge (crates/rstb/README-SWMM.md)
 [patch."https://github.com/GingerAvalanche/rstb-rust.git"]
