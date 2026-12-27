@@ -18,6 +18,7 @@ pub(crate) mod net;
 mod profiles;
 mod settings;
 pub mod update;
+mod window;
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
@@ -213,12 +214,23 @@ pub enum Message {
 struct UiState {
     theme: swmm_widgets::visuals::Theme,
     list_state: ModListState,
+    window: window::WindowState,
+}
+
+impl UiState {
+    fn load() -> Self {
+        fs::read_to_string(swmm_core::settings::Settings::config_dir().join("ui.json"))
+            .context("")
+            .and_then(|s| serde_json::from_str(&s).context(""))
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Serialize)]
 struct UiStateRef<'a> {
     theme: swmm_widgets::visuals::Theme,
     list_state: &'a ModListState,
+    window: window::WindowState,
 }
 
 impl Default for UiState {
@@ -226,6 +238,7 @@ impl Default for UiState {
         Self {
             theme: visuals::Theme::Dark,
             list_state: ModListState::default(),
+            window: Default::default(),
         }
     }
 }
@@ -274,6 +287,7 @@ pub struct App {
     temp_settings: Settings,
     toasts: egui_notify::Toasts,
     theme: swmm_widgets::visuals::Theme,
+    window: window::WindowState,
     intro: intro::Intro,
     theme_fade: Option<intro::ThemeFade>,
     changelog: Option<String>,
@@ -282,7 +296,7 @@ pub struct App {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext) -> Self {
+    fn new(cc: &eframe::CreationContext, ui_state: UiState) -> Self {
         #[cfg(not(windows))]
         if std::env::var("XDG_SESSION_TYPE").unwrap_or_default() == "wayland" {
             cc.egui_ctx.set_pixels_per_point(
@@ -295,17 +309,17 @@ impl App {
         swmm_widgets::load_fonts(&cc.egui_ctx);
         let core = Arc::new(Manager::init().unwrap());
         frame::auto_configure_on_start(&core);
-        let ui_state: UiState = fs::read_to_string(core.settings().state_file())
-            .context("")
-            .and_then(|s| serde_json::from_str(&s).context(""))
-            .unwrap_or_default();
         ui_state.theme.set_theme(&cc.egui_ctx);
         #[cfg(windows)]
         {
             chrome::round_window(cc, ui_state.theme.palette().border);
             let shutdown_core = core.clone();
-            chrome::close_when_minimized(cc, move || shutdown(&shutdown_core));
+            chrome::close_when_minimized(cc, move || {
+                window::save_tracked(&shutdown_core.settings().state_file());
+                shutdown(&shutdown_core);
+            });
         }
+        ui_state.window.restore(cc);
         let mods: Vec<_> = core.mod_manager().all_mods().collect();
         let mut temp = mods.iter().cloned().enumerate().collect::<Vec<_>>();
         temp.sort_by(ui_state.list_state.sort.orderer());
@@ -387,6 +401,7 @@ impl App {
             options_mod: None,
             toasts: egui_notify::Toasts::new().with_anchor(egui_notify::Anchor::BottomRight),
             theme: ui_state.theme,
+            window: ui_state.window,
             install_queue: Default::default(),
             update_mod: Default::default(),
             error_queue: Default::default(),
@@ -554,6 +569,7 @@ impl App {
         let state = UiStateRef {
             theme: self.theme,
             list_state: &self.list_state,
+            window: self.window,
         };
         if let Ok(text) = serde_json::to_string_pretty(&state) {
             fs::write(self.core.settings().state_file(), text).unwrap_or(());
@@ -579,6 +595,9 @@ impl eframe::App for App {
         chrome::set_calm(jobs::game_running() || !ctx.input(|i| i.focused));
         fit_small_screen(ctx);
         let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        if !minimized {
+            self.window.track(ctx, frame);
+        }
         let size = ctx.screen_rect().size();
         if minimized || size.x < 200.0 || size.y < 200.0 {
             return;
@@ -684,6 +703,7 @@ pub fn main() -> Result<(), eframe::Error> {
     crate::logger::init();
     log::debug!("Logger initialized");
     log::info!("Started SWMM v{}", env!("CARGO_PKG_VERSION"));
+    let ui_state = UiState::load();
     eframe::run_native(
         "SWMM+",
         NativeOptions {
@@ -705,13 +725,13 @@ pub fn main() -> Result<(), eframe::Error> {
                 transparent: Some(!cfg!(windows)),
                 resizable: Some(true),
                 min_inner_size: Some(MIN_WINDOW),
-                inner_size: Some(egui::Vec2::new(1180.0, 740.0)),
+                inner_size: Some(ui_state.window.initial_size(egui::Vec2::new(1180.0, 740.0), MIN_WINDOW)),
                 ..Default::default()
             },
-            // (in the middle of the screen, not where the system puts a new window)
+            // (in the middle of the screen, not where the system puts a new window; ui_state.window may move it)
             centered: true,
             ..Default::default()
         },
-        Box::new(|cc| Ok(Box::new(App::new(cc)))),
+        Box::new(|cc| Ok(Box::new(App::new(cc, ui_state)))),
     )
 }

@@ -388,20 +388,20 @@ pub fn legacy_corners() -> bool {
 #[cfg(windows)]
 #[repr(C)]
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
-struct WinRect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
+pub(super) struct WinRect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
 }
 
 #[cfg(windows)]
 #[repr(C)]
 #[derive(Default)]
-struct MonitorInfo {
-    size: u32,
+pub(super) struct MonitorInfo {
+    pub size: u32,
     monitor: WinRect,
-    work: WinRect,
+    pub work: WinRect,
     flags: u32,
 }
 
@@ -414,12 +414,12 @@ unsafe extern "system" {
 #[cfg(windows)]
 #[link(name = "user32")]
 unsafe extern "system" {
-    fn GetWindowRect(hwnd: isize, rect: *mut WinRect) -> i32;
+    pub(super) fn GetWindowRect(hwnd: isize, rect: *mut WinRect) -> i32;
     fn SetWindowRgn(hwnd: isize, region: isize, redraw: i32) -> i32;
-    fn IsZoomed(hwnd: isize) -> i32;
+    pub(super) fn IsZoomed(hwnd: isize) -> i32;
     fn GetDpiForWindow(hwnd: isize) -> u32;
     fn MonitorFromWindow(hwnd: isize, flags: u32) -> isize;
-    fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
+    pub(super) fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
 }
 
 #[cfg(windows)]
@@ -465,7 +465,7 @@ static CLOSE_HOOK: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync:
 unsafe extern "system" {
     fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
     fn CallWindowProcW(proc: isize, hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
-    fn IsIconic(hwnd: isize) -> i32;
+    pub(super) fn IsIconic(hwnd: isize) -> i32;
     fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
 }
 
