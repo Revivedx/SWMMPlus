@@ -275,6 +275,8 @@ pub fn apply_changes(core: &Manager, mods: Vec<Mod>, dirty: Option<Manifest>) ->
 }
 
 pub static UI_SENDER: std::sync::OnceLock<flume::Sender<Message>> = std::sync::OnceLock::new();
+/// To wake a window that is idle: it looks at its messages only when it draws.
+pub static UI_CONTEXT: std::sync::OnceLock<swmm_widgets::egui::Context> = std::sync::OnceLock::new();
 
 pub fn send_message(message: Message) {
     if let Some(sender) = UI_SENDER.get() {
@@ -471,6 +473,9 @@ fn forward_to_ui(message: Message) {
         if let Some(sender) = sender {
             sender.send(message).unwrap_or(());
         }
+        if let Some(ctx) = UI_CONTEXT.get() {
+            ctx.request_repaint();
+        }
     });
 }
 
@@ -492,14 +497,21 @@ pub fn wait_ipc() {
     });
 }
 
+/// Whether an SWMM+ window is open to take a mod: it holds the port. A message sent to nobody (UDP) succeeds too.
+fn window_listens(interface: &ssilide::Interface) -> bool {
+    interface.claim().is_err_and(|e| e.kind() == std::io::ErrorKind::AddrInUse)
+}
+
 pub fn handle_mod_arg(path: PathBuf) {
     if !path.exists() {
         return;
     }
-    if let Ok(client) = INTERFACE.connect() {
-        if let Ok(buf) = serde_json::to_vec(&IpcMessage::OpenMod(path.clone())) {
-            if client.send(&buf).is_ok() {
-                std::process::exit(0);
+    if window_listens(&INTERFACE) {
+        if let Ok(client) = INTERFACE.connect() {
+            if let Ok(buf) = serde_json::to_vec(&IpcMessage::OpenMod(path.clone())) {
+                if client.send(&buf).is_ok() {
+                    std::process::exit(0);
+                }
             }
         }
     }
@@ -515,6 +527,17 @@ mod tests {
         savage_wind,
         settings::{DeployConfig, PlatformSettings, Settings},
     };
+
+    #[test]
+    fn a_mod_is_handed_over_only_to_an_open_window() {
+        let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let interface = ssilide::Interface::new(port);
+        assert!(!super::window_listens(&interface));
+        let window = interface.claim().unwrap();
+        assert!(super::window_listens(&interface));
+        drop(window);
+        assert!(!super::window_listens(&interface));
+    }
 
     /// With made-up game files in a temporary folder, never with the settings of the SWMM+ this PC has
     /// (`Manager::init`): this merges and deploys.

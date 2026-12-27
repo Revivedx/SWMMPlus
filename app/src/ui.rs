@@ -329,6 +329,7 @@ impl App {
             temp.into_iter().map(|(_, m)| m).collect()
         };
         let (send, recv) = flume::unbounded();
+        jobs::UI_CONTEXT.set(cc.egui_ctx.clone()).unwrap_or(());
         jobs::UI_SENDER.set(send.clone()).unwrap_or(());
         if let Ok(from) = std::env::var(update::UPDATED_ENV) {
             let text = "Update_Done".localize().replace("{old}", &from).replace("{new}", env!("CARGO_PKG_VERSION"));
