@@ -47,10 +47,10 @@ smartstring = "1"
 strfmt = "0.2.4"
 thiserror = "1"
 typetag = "0.2.1"
-uk-content = { git = "https://github.com/ustruct/ukmm", branch = "swmm" }
-uk-mod = { git = "https://github.com/ustruct/ukmm", branch = "swmm" }
-uk-reader = { git = "https://github.com/ustruct/ukmm", branch = "swmm" }
-uk-util = { git = "https://github.com/ustruct/ukmm", branch = "swmm" }
+uk-content = { git = "https://github.com/NiceneNerd/ukmm", rev = "c0eae84d8d73375eebb2175e2faa8b5ae324ee1a" }
+uk-mod = { git = "https://github.com/NiceneNerd/ukmm", rev = "c0eae84d8d73375eebb2175e2faa8b5ae324ee1a" }
+uk-reader = { git = "https://github.com/NiceneNerd/ukmm", rev = "c0eae84d8d73375eebb2175e2faa8b5ae324ee1a" }
+uk-util = { git = "https://github.com/NiceneNerd/ukmm", rev = "c0eae84d8d73375eebb2175e2faa8b5ae324ee1a" }
 unrar = "0.5.8"
 zip = { version = "2.1", default-features = false }
 zstd = { version = "0.13.1", features = ["experimental"] }
@@ -67,7 +67,7 @@ piz = { path = "crates/piz" }
 mmap-rs = { path = "crates/mmap-rs" }
 
 # uk-content and uk-mod from UKMM with SWMM+'s fixes to merging and packaging (crates/ukmm/README.md)
-[patch."https://github.com/ustruct/ukmm"]
+[patch."https://github.com/NiceneNerd/ukmm"]
 uk-content = { path = "crates/ukmm/uk-content" }
 uk-mod = { path = "crates/ukmm/uk-mod" }
 

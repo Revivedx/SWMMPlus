@@ -5570,7 +5570,7 @@ dependencies = [
  "uk-content",
  "uk-mod",
  "uk-reader",
- "uk-util 0.17.1 (git+https://github.com/ustruct/ukmm?branch=swmm)",
+ "uk-util 0.17.1 (git+https://github.com/NiceneNerd/ukmm?rev=c0eae84d8d73375eebb2175e2faa8b5ae324ee1a)",
  "unrar",
  "winreg",
  "winres",
@@ -5619,7 +5619,7 @@ dependencies = [
  "uk-content",
  "uk-mod",
  "uk-reader",
- "uk-util 0.17.1 (git+https://github.com/ustruct/ukmm?branch=swmm)",
+ "uk-util 0.17.1 (git+https://github.com/NiceneNerd/ukmm?rev=c0eae84d8d73375eebb2175e2faa8b5ae324ee1a)",
  "unrar",
  "zip",
  "zstd",
@@ -6133,7 +6133,7 @@ dependencies = [
  "typetag",
  "uk-content",
  "uk-reader",
- "uk-util 0.17.1 (git+https://github.com/ustruct/ukmm?branch=swmm)",
+ "uk-util 0.17.1 (git+https://github.com/NiceneNerd/ukmm?rev=c0eae84d8d73375eebb2175e2faa8b5ae324ee1a)",
  "zip",
  "zstd",
 ]
@@ -6141,7 +6141,7 @@ dependencies = [
 [[package]]
 name = "uk-reader"
 version = "0.17.1"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
+source = "git+https://github.com/NiceneNerd/ukmm?rev=c0eae84d8d73375eebb2175e2faa8b5ae324ee1a#c0eae84d8d73375eebb2175e2faa8b5ae324ee1a"
 dependencies = [
  "anyhow",
  "anyhow_ext",
@@ -6161,7 +6161,7 @@ dependencies = [
  "thiserror 1.0.69",
  "typetag",
  "uk-content",
- "uk-util 0.17.1 (git+https://github.com/ustruct/ukmm?branch=swmm)",
+ "uk-util 0.17.1 (git+https://github.com/NiceneNerd/ukmm?rev=c0eae84d8d73375eebb2175e2faa8b5ae324ee1a)",
  "zarchive",
 ]
 
@@ -6172,7 +6172,7 @@ version = "0.17.1"
 [[package]]
 name = "uk-util"
 version = "0.17.1"
-source = "git+https://github.com/ustruct/ukmm?branch=swmm#d6a36e87542515c27870d5096c316ff6c0121e95"
+source = "git+https://github.com/NiceneNerd/ukmm?rev=c0eae84d8d73375eebb2175e2faa8b5ae324ee1a#c0eae84d8d73375eebb2175e2faa8b5ae324ee1a"
 
 [[package]]
 name = "unicase"

@@ -100,9 +100,8 @@ shell. The flake comes from SWMM, where [Supersonic2510](https://github.com/Supe
 SWMM+ is free software under the [GNU General Public License v3.0](LICENSE).
 
 Built on [U-King Mod Manager](https://github.com/NiceneNerd/ukmm) by Caleb Smith and Ginger Chody. SWMM+ uses UKMM's
-`uk-content`, `uk-mod`, `uk-reader` and `uk-util` crates directly, from the
-[`swmm` branch of a UKMM fork](https://github.com/ustruct/ukmm/tree/swmm), which adds a few fixes SWMM+ needs. Icons
-from
+`uk-reader` and `uk-util` crates as they are, and its `uk-content` and `uk-mod` with fud's fixes for SWMM and ours
+([crates/ukmm](crates/ukmm/README.md)). Icons from
 [Font Awesome Free](https://fontawesome.com). Title font *The Wild Breath of Zelda* by Chequered Ink.
 
 SWMM+ is a fork of [SWMM](https://github.com/ustruct/SWMM) by fud. Its Wii U converter (models and animations,

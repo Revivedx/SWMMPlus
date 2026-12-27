@@ -1,9 +1,12 @@
 # UKMM crates
 
-`uk-content` with the crates it needs, and `uk-mod`, from [ustruct/UKMM](https://github.com/ustruct/UKMM) (branch `swmm`, commit
-d6a36e8), GPL-3.0 like the rest of UKMM (LICENSE). SWMM+ builds these copies instead of the ones in that repository
-(`[patch]` in the top `Cargo.toml`), so its fixes to how mods are merged live here. The crate's test files are left
-out.
+`uk-content` with the crates it needs, and `uk-mod`, from [UKMM](https://github.com/NiceneNerd/ukmm) (commit c0eae84) with
+the fixes fud made to them for SWMM (branch `swmm` of ustruct/ukmm, commit d6a36e8), GPL-3.0 like the rest of UKMM
+(LICENSE). SWMM+ builds these copies instead of the ones in UKMM's repository (`[patch]` in the top `Cargo.toml`), so its
+fixes to how mods are merged live here. The crate's test files are left out.
+
+`uk-reader` and `uk-util` come straight from UKMM's repository, at c0eae84: fud's branch had not changed them. That branch
+is no longer online.
 
 `uk-mod/data/zsdic`, the dictionary mods are packaged with, isn't here either: it was made from the game's own files.
 `uk-mod/build.rs` takes it, checked by its SHA-256, from the checkout of UKMM's repository that Cargo already has for

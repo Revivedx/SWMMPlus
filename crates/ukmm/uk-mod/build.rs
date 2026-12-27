@@ -58,7 +58,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={}", workspace.join("Cargo.lock").display());
     let data = dictionary(&workspace).unwrap_or_else(|why| {
-        panic!("UKMM's packaging dictionary (crates/uk-mod/data/zsdic of github.com/ustruct/ukmm) wasn't found: {why}")
+        panic!("UKMM's packaging dictionary (crates/uk-mod/data/zsdic of github.com/NiceneNerd/ukmm) wasn't found: {why}")
     });
     std::fs::write(Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("zsdic"), data).unwrap();
 }
