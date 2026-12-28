@@ -180,12 +180,10 @@ pub struct Converted {
     pub zero_kept: usize,
 }
 
-pub fn convert_wiiu_parts(name: &str, tex1: &[&[u8]], tex2: Option<&[u8]>) -> Result<(Vec<u8>, Converted)> {
-    convert_wiiu_split(name, tex1, tex2.as_slice())
-}
-
-pub fn convert_wiiu_split(name: &str, tex1: &[&[u8]], tex2: &[&[u8]]) -> Result<(Vec<u8>, Converted)> {
-    let (textures, report) = wiiu_textures(tex1, tex2)?;
+/// `main_tex2`: for an option of a mod that brings only the Tex1, the Tex2 of the mod's main part. The swizzle bits of its
+/// headers are looked at, and its mip levels to check them; they aren't put in the texture (they may be of another picture).
+pub fn convert_wiiu_split(name: &str, tex1: &[&[u8]], tex2: &[&[u8]], main_tex2: &[&[u8]]) -> Result<(Vec<u8>, Converted)> {
+    let (textures, report) = wiiu_textures(tex1, tex2, main_tex2)?;
     for line in &report.reswizzled {
         log::info!("{name}: {line}");
     }
@@ -198,7 +196,7 @@ pub fn convert_wiiu_split(name: &str, tex1: &[&[u8]], tex2: &[&[u8]]) -> Result<
 }
 
 pub fn convert_wiiu_container_like(raw: &[u8], theirs: Option<&[u8]>) -> Result<(Vec<u8>, usize)> {
-    let (mut textures, _) = wiiu_textures(&[raw], &[])?;
+    let (mut textures, _) = wiiu_textures(&[raw], &[], &[])?;
     let resized = match theirs.and_then(|t| bntx_of(t).ok()).and_then(|b| bntx::parse(b).ok()) {
         Some(stock) => resample::match_sizes(&mut textures, &stock),
         None => 0,
@@ -207,7 +205,7 @@ pub fn convert_wiiu_container_like(raw: &[u8], theirs: Option<&[u8]>) -> Result<
 }
 
 pub fn embedded_bntx(raw: &[u8]) -> Result<Vec<u8>> {
-    let (textures, _) = wiiu_textures(&[raw], &[])?;
+    let (textures, _) = wiiu_textures(&[raw], &[], &[])?;
     bntx::write("textures", &textures)
 }
 
@@ -222,7 +220,7 @@ fn convert_container_textures(raw: &[u8], textures: &[bntx::Texture]) -> Result<
     crate::bfres::switch::write(&file)
 }
 
-fn wiiu_textures(tex1: &[&[u8]], tex2: &[&[u8]]) -> Result<(Vec<bntx::Texture>, Converted)> {
+fn wiiu_textures(tex1: &[&[u8]], tex2: &[&[u8]], main_tex2: &[&[u8]]) -> Result<(Vec<bntx::Texture>, Converted)> {
     let unpack = |d: &[u8]| -> Result<Vec<u8>> {
         if d.starts_with(b"Yaz0") { Ok(roead::yaz0::decompress(d)?) } else { Ok(d.to_vec()) }
     };
@@ -234,6 +232,9 @@ fn wiiu_textures(tex1: &[&[u8]], tex2: &[&[u8]]) -> Result<(Vec<bntx::Texture>, 
     for d in tex2 {
         t2.extend(gx2::parse(&unpack(d)?).context("Couldn't read the Wii U mip file (Tex2)")?);
     }
+    // (only a help: one that can't be read changes nothing)
+    let main: Vec<gx2::Surface> =
+        main_tex2.iter().filter_map(|d| unpack(d).and_then(|d| gx2::parse(&d)).ok()).flatten().collect();
     if parts.iter().all(|p| p.is_empty()) {
         bail!("no textures in it");
     }
@@ -241,9 +242,10 @@ fn wiiu_textures(tex1: &[&[u8]], tex2: &[&[u8]]) -> Result<(Vec<bntx::Texture>, 
     let mut textures = Vec::new();
     for (t1, s) in parts.iter().flat_map(|p| p.iter().map(move |s| (p, s))) {
         let base = s;
-        let twin = t2.iter().find(|x| {
+        let same = |x: &&gx2::Surface| {
             x.name == s.name && x.width == s.width && x.height == s.height && x.format == s.format && x.mips == s.mips
-        });
+        };
+        let twin = t2.iter().find(same);
         let own_mips = s.mip_at.is_some_and(|m| {
             s.mip_data.len() as u32 >= s.mip_size
                 && t1.iter().all(|o| o.data_at.is_none_or(|d| d + o.image_size as usize <= m
@@ -257,9 +259,17 @@ fn wiiu_textures(tex1: &[&[u8]], tex2: &[&[u8]]) -> Result<(Vec<bntx::Texture>, 
         let format = gx2::to_bntx_format(base.format)
             .with_context(|| format!("{}: Wii U texture format {:#x} isn't supported yet", base.name, base.format))?;
         let mut read_with = Swizzle::of(base);
-        if let (Some(t), Some(m)) = (twin, mips)
-            && let Some(settled) = swizzle::settle(base, m, t.swizzle)
-        {
+        let (settled, from) = match (twin, main.iter().find(same), mips) {
+            (Some(t), _, Some(m)) => (swizzle::settle(base, m, t.swizzle, swizzle::TWIN), "Tex2"),
+            (None, Some(t), Some(m)) => (swizzle::settle(base, m, t.swizzle, swizzle::TWIN), "the main mod's Tex2"),
+            (None, Some(t), None) => {
+                let with_its_mips = gx2::Surface { mip_offsets: t.mip_offsets, ..base.clone() };
+                let settled = swizzle::settle(&with_its_mips, &t.image, t.swizzle, swizzle::MAIN_MOD);
+                (settled.map(|s| Swizzle { mips: base.swizzle, ..s }), "the main mod's Tex2")
+            }
+            _ => (None, ""),
+        };
+        if let Some(settled) = settled {
             if settled == read_with {
                 report.zero_kept += 1;
             } else {
@@ -269,7 +279,7 @@ fn wiiu_textures(tex1: &[&[u8]], tex2: &[&[u8]]) -> Result<(Vec<bntx::Texture>, 
                     _ => "mip levels",
                 };
                 report.reswizzled.push(format!(
-                    "{}: {part} read with swizzle {:#x} from Tex2, Tex1 says {:#x}",
+                    "{}: {part} read with swizzle {:#x} from {from}, Tex1 says {:#x}",
                     base.name,
                     settled.image.max(settled.mips) & swizzle::MASK,
                     base.swizzle & swizzle::MASK

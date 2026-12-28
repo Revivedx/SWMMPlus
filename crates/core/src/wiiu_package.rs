@@ -228,10 +228,15 @@ pub fn convert_dir(dir: &Path, romfs: Option<&crate::game_dir::GameDir>) -> Resu
                 let d = if d.starts_with(b"Yaz0") { roead::yaz0::decompress(d).map(|d| d.to_vec()).unwrap_or_default() } else { d.to_vec() };
                 crate::wiiu_stock::wiiu_only(&d)
             });
+        // an option that brings only the Tex1: the main part's Tex2 may know how its data is tiled
+        let main_tex2: Vec<&[u8]> = match textures.get(&(0, key.clone())) {
+            Some(main) if ri != 0 && tex2.is_empty() => main.range(MIPS..).map(|(_, v)| v.as_slice()).collect(),
+            _ => vec![],
+        };
         let result = if firsts.is_empty() {
             Err(anyhow_ext::anyhow!("mip levels without their texture file (Tex1)"))
         } else {
-            crate::tex::convert_wiiu_split(&file, &firsts, &tex2)
+            crate::tex::convert_wiiu_split(&file, &firsts, &tex2, &main_tex2)
         };
         match result {
             Ok((data, r)) => {

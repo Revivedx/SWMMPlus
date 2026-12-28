@@ -25,10 +25,11 @@ impl Swizzle {
 /// Elements (blocks, or pixels of a format without blocks) along the side of the tile the bits move.
 const TILE: usize = 8;
 
-/// The other bits win only if the header's reading is over 1.5 times worse, plus half a step of 255.
-fn clearly_worse(header: f64, other: f64) -> bool {
-    header > 1.5 * other + 0.5
-}
+/// The other bits win only if the header's reading is this many times worse, plus half a step of 255.
+pub const TWIN: f64 = 1.5;
+/// The same with the mip levels of the main mod's Tex2, for an option without its own: they may be of another picture.
+/// With wholly unrelated pictures 1.5 changed 24 right headers of 25739, and this 2.
+pub const MAIN_MOD: f64 = 2.0;
 
 fn five_six_five(b: &[u8]) -> [f64; 3] {
     let c = u16::from_le_bytes([b[0], b[1]]);
@@ -127,15 +128,16 @@ fn distance(s: &Surface, mips: &[u8], levels: std::ops::Range<u32>, bits: [u32; 
 }
 
 /// The bits to read `s` with, when its own header has none and its Tex2 twin (`other`, with the mip data `mips`) has some.
-/// `None` when there is nothing to settle. The header's stay unless the data clearly says otherwise, and the picture and the
-/// mip levels are settled apart, as an author's tool may have tiled only one of them anew.
-pub fn settle(s: &Surface, mips: &[u8], other: u32) -> Option<Swizzle> {
+/// `None` when there is nothing to settle. The header's stay unless the data clearly says otherwise (`times`: TWIN or
+/// MAIN_MOD), and the picture and the mip levels are settled apart, as an author's tool may have tiled only one of them anew.
+pub fn settle(s: &Surface, mips: &[u8], other: u32, times: f64) -> Option<Swizzle> {
     let header = Swizzle::of(s);
     let tiled = |n: u32| gx2::level_info(s, n).map(|l| l.tile_mode >= 4);
     if s.swizzle & MASK != 0 || other & MASK == 0 || !tiled(0).unwrap_or(false) {
         return None;
     }
     let bits = s.swizzle | (other & MASK);
+    let clearly_worse = |header: f64, other: f64| header > times * other + 0.5;
     let settled = (|| -> Result<Swizzle> {
         // the first level those bits don't move; without one nothing shows how the others must look
         let mut plain = None;
@@ -324,7 +326,7 @@ mod tests {
 
     fn convert(m: &Made, tex1: u32, tex2: u32) -> (Vec<Vec<u8>>, Converted) {
         let (a, b) = m.files(tex1, tex2);
-        let (mut t, r): (Vec<bntx::Texture>, _) = wiiu_textures(&[&a], &[&b]).unwrap();
+        let (mut t, r): (Vec<bntx::Texture>, _) = wiiu_textures(&[&a], &[&b], &[]).unwrap();
         (t.remove(0).levels, r)
     }
 
@@ -389,7 +391,7 @@ mod tests {
     #[test]
     fn data_that_says_nothing_changes_nothing() {
         let as_the_header_says = |s: &Surface, mips: &[u8]| {
-            assert_eq!(settle(s, mips, 0x300), Some(Swizzle { image: 0, mips: 0 }));
+            assert_eq!(settle(s, mips, 0x300, TWIN), Some(Swizzle { image: 0, mips: 0 }));
         };
         let flat = made(RGBA8, 256, 0x300, |_, _| [90, 120, 200, 255]).surface(0);
         as_the_header_says(&flat, &flat.mip_data);
@@ -401,18 +403,129 @@ mod tests {
         as_the_header_says(&Surface { mips: 3, ..whole.clone() }, &whole.mip_data); // no level that isn't shuffled
 
         // and nothing to settle: no bits in Tex2, bits in Tex1, or a texture those bits don't move
-        assert_eq!(settle(&whole, &whole.mip_data, 0), None);
-        assert_eq!(settle(&Surface { swizzle: 0x100, ..whole.clone() }, &whole.mip_data, 0x300), None);
-        assert_eq!(settle(&Surface { tile_mode: 2, ..whole }, &[], 0x300), None);
+        assert_eq!(settle(&whole, &whole.mip_data, 0, TWIN), None);
+        assert_eq!(settle(&Surface { swizzle: 0x100, ..whole.clone() }, &whole.mip_data, 0x300, TWIN), None);
+        assert_eq!(settle(&Surface { tile_mode: 2, ..whole }, &[], 0x300, TWIN), None);
     }
 
     #[test]
     fn without_a_tex2_the_header_is_used() {
         let m = made(RGBA8, 256, 0x300, scene);
         let (a, _) = m.files(0, 0);
-        let (t, r) = wiiu_textures(&[&a], &[]).unwrap();
+        let (t, r) = wiiu_textures(&[&a], &[], &[]).unwrap();
         assert!(t[0].levels == [gx2::untile_all(&m.surface(0), None).unwrap().remove(0)]);
         assert_eq!((r.reswizzled, r.zero_kept), (vec![], 0));
+    }
+
+    /// An option of a mod with only the Tex1: the main part's Tex2 gives the bits, and none of its mip levels.
+    #[test]
+    fn an_option_without_a_tex2_looks_at_the_main_mods() {
+        for format in [RGBA8, BC1] {
+            let one = made(format, 256, 0, scene);
+            let other = made(format, 256, 0, |x, y| {
+                let [r, g, b, a] = scene(x, y); // the option's picture has other colours
+                [b, r / 2 + 60, g, a]
+            });
+            for bits in all_bits() {
+                let main = Made { image_bits: bits, mip_bits: bits, ..one.clone() }.files(bits, bits).1;
+                for (picture, tiled) in [(&one, bits), (&one, 0), (&other, bits), (&other, 0)] {
+                    let m = Made { image_bits: tiled, ..picture.clone() };
+                    let (t, r) = wiiu_textures(&[&m.files(0, 0).0], &[], &[&main]).unwrap();
+                    assert_eq!(t[0].levels.len(), 1);
+                    let right = t[0].levels[0] == m.whole()[0];
+                    // a right header stays right whatever the main mod's picture is
+                    assert!(right || (tiled != 0 && std::ptr::eq(picture, &other)), "format {format:#x}, bits {bits:#x}");
+                    assert_eq!(r.reswizzled.len(), (tiled != 0 && right) as usize);
+                }
+            }
+        }
+        let m = made(RGBA8, 256, 0x300, scene);
+        let (a, b) = m.files(0, 0x300);
+        let (t, _) = wiiu_textures(&[&a], &[], &[b"broken"]).unwrap(); // one that can't be read is no reason to stop
+        assert_eq!(t[0].levels.len(), 1);
+        assert!(wiiu_textures(&[&a], &[&b], &[b"broken"]).unwrap().0[0].levels == m.whole());
+    }
+
+    /// The same through a whole BNP: the main part's Tex2 in a pack or loose, the option's Tex1 loose or in a pack.
+    #[test]
+    fn a_bnps_option_looks_in_the_main_mods_files() {
+        use roead::{Endian, sarc::SarcWriter};
+        let m = made(BC1, 256, 0x500, scene);
+        let (tex1, tex2) = m.files(0, 0x500);
+        let put = |root: &std::path::Path, packed: bool, name: &str, data: &[u8]| {
+            let (path, data) = if packed {
+                let mut w = SarcWriter::new(Endian::Big);
+                w.add_file(&format!("Model/{name}"), data.to_vec());
+                (root.join("Pack/TitleBG.pack"), w.to_binary())
+            } else {
+                (root.join("Model").join(name), roead::yaz0::compress(data))
+            };
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, data).unwrap();
+        };
+        for (main_packed, option_packed) in [(true, false), (false, false), (true, true), (false, true)] {
+            let dir = crate::util::new_temp_dir().unwrap();
+            let option = dir.join("options/Red hair");
+            put(&dir.join("content"), false, "Link.Tex1.sbfres", &tex1);
+            put(&dir.join("content"), main_packed, "Link.Tex2.sbfres", &tex2);
+            put(&option.join("content"), option_packed, "Link.Tex1.sbfres", &tex1);
+            crate::wiiu_convert::convert_bnp_dir(&dir, "content", "aoc", None).unwrap();
+            let read = |root: &std::path::Path, packed: bool| {
+                let d = if packed {
+                    let pack = std::fs::read(root.join("content/Pack/TitleBG.pack")).unwrap();
+                    roead::sarc::Sarc::new(pack.as_slice()).unwrap().get_data("Model/Link.Tex.sbfres").unwrap().to_vec()
+                } else {
+                    std::fs::read(root.join("content/Model/Link.Tex.sbfres")).unwrap()
+                };
+                let d = if d.starts_with(b"Yaz0") { roead::yaz0::decompress(&d).unwrap() } else { d };
+                bntx::parse(super::super::bntx_of(&d).unwrap()).unwrap().remove(0).levels
+            };
+            let case = format!("main mod's Tex2 in a pack: {main_packed}, option's Tex1 in a pack: {option_packed}");
+            assert!(read(&dir, main_packed) == m.whole(), "main part; {case}");
+            assert!(read(&option, option_packed)[0] == m.whole()[0], "option; {case}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    /// And through a UKMM package made for Wii U.
+    #[test]
+    fn a_packages_option_looks_in_the_main_mods_files() {
+        use uk_content::{prelude::Endian, resource::ResourceData};
+        use uk_mod::{Meta, ModPlatform};
+        let m = made(BC1, 256, 0x500, scene);
+        let (tex1, tex2) = m.files(0, 0x500);
+        let dir = crate::util::new_temp_dir().unwrap();
+        let option = dir.join("options/Red hair");
+        let put = |root: &std::path::Path, name: &str, data: &[u8]| {
+            let bytes = minicbor_ser::to_vec(&ResourceData::Binary(data.to_vec())).unwrap();
+            std::fs::create_dir_all(root.join("Model")).unwrap();
+            std::fs::write(root.join("Model").join(name), uk_mod::zstd::encode_all(bytes.as_slice(), 3).unwrap()).unwrap();
+        };
+        put(&dir, "Link.Tex1.bfres", &tex1);
+        put(&dir, "Link.Tex2.bfres", &tex2);
+        put(&option, "Link.Tex1.bfres", &tex1);
+        let meta = Meta {
+            api: Default::default(),
+            name: "Test".into(),
+            version: "1".into(),
+            author: Default::default(),
+            category: uk_mod::ModCategory::None,
+            description: Default::default(),
+            platform: ModPlatform::Specific(Endian::Big),
+            url: None,
+            options: vec![],
+            masters: Default::default(),
+        };
+        std::fs::write(dir.join("meta.yml"), serde_yaml::to_string(&meta).unwrap()).unwrap();
+        crate::wiiu_package::convert_dir(&dir, None).unwrap();
+        let read = |root: &std::path::Path| {
+            let d = uk_mod::zstd::decode_all(&*std::fs::read(root.join("Model/Link.Tex.bfres")).unwrap()).unwrap();
+            let ResourceData::Binary(d) = minicbor_ser::from_slice(&d).unwrap() else { panic!("not a plain file") };
+            bntx::parse(super::super::bntx_of(&d).unwrap()).unwrap().remove(0).levels
+        };
+        assert!(read(&dir) == m.whole());
+        assert!(read(&option)[0] == m.whole()[0]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The property that matters: whatever the picture looks like, a header that is right is never changed.
@@ -452,7 +565,7 @@ mod tests {
             for bits in all_bits() {
                 for (image_bits, mip_bits) in [(0, 0), (bits, 0), (0, bits), (bits, bits)] {
                     let s = Made { format: RGBA8, side: 128, slices: slices.clone(), image_bits, mip_bits }.surface(0);
-                    let got = settle(&s, &s.mip_data, bits).unwrap();
+                    let got = settle(&s, &s.mip_data, bits, TWIN).unwrap();
                     assert!(image_bits != 0 || got.image == 0, "picture {n}, bits {bits:#x}, {got:x?}");
                     assert!(mip_bits != 0 || got.mips == 0, "mip levels of picture {n}, bits {bits:#x}, {got:x?}");
                     fixed += (image_bits != 0 && got.image == bits) as u32;

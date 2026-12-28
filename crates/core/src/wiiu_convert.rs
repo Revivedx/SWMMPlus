@@ -1,5 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow_ext::{Context, Result, bail};
 use fs_err as fs;
@@ -51,6 +52,8 @@ pub struct Report {
     pub neutral: Vec<(String, Vec<&'static str>)>,
     pub tex_stems: Option<std::collections::HashSet<String>>,
     pub shared_model_dirs: Vec<PathBuf>,
+    /// While an option is converted: the Tex2 files of the mod's main part, by texture file name.
+    pub(crate) main_tex2: HashMap<String, Arc<Vec<u8>>>,
     pub prefix: &'static str,
     pub not_needed: usize,
 }
@@ -110,6 +113,8 @@ struct TexJob {
     rel_s: String,
     tex1: Vec<PathBuf>,
     tex2: Vec<PathBuf>,
+    /// The main mod's Tex2, for an option's texture without its own.
+    main_tex2: Option<Arc<Vec<u8>>>,
     place: String,
     to: PathBuf,
 }
@@ -133,7 +138,8 @@ fn convert_textures(jobs: Vec<TexJob>, romfs: Option<&GameDir>, report: &mut Rep
                     let tex2 = read(&job.tex2)?;
                     let tex1: Vec<&[u8]> = tex1.iter().map(|p| p.as_slice()).collect();
                     let tex2: Vec<&[u8]> = tex2.iter().map(|p| p.as_slice()).collect();
-                    let (data, r) = crate::tex::convert_wiiu_split(&job.stem, &tex1, &tex2)?;
+                    let main_tex2 = job.main_tex2.as_ref().map(|d| d.as_slice());
+                    let (data, r) = crate::tex::convert_wiiu_split(&job.stem, &tex1, &tex2, main_tex2.as_slice())?;
                     let (data, extra) = switch_extras(data, std::slice::from_ref(&job.place), game);
                     if let Some(p) = job.to.parent() {
                         fs::create_dir_all(p)?;
@@ -298,7 +304,9 @@ fn pack_textures(
         used.insert(format!("{stem}.Tex1.sbfres"));
         used.insert(format!("{stem}.Tex2.sbfres"));
         let parts: Vec<&[u8]> = parts.iter().map(|p| p.as_slice()).collect();
-        match crate::tex::convert_wiiu_parts(&file, &parts, tex2.as_deref()) {
+        let main_tex2 = if tex2.is_none() { report.main_tex2.get(&file).cloned() } else { None };
+        let main_tex2 = main_tex2.as_ref().map(|d| d.as_slice());
+        match crate::tex::convert_wiiu_split(&file, &parts, tex2.as_deref().as_slice(), main_tex2.as_slice()) {
             Ok((data, r)) => {
                 let places = [
                     format!("{}{pack}//{stem}.Tex.sbfres", report.prefix),
@@ -998,6 +1006,57 @@ pub fn convert_mod_with_game(dir: &Path, content_out: &Path, aoc_out: &Path, rom
     convert_mod_sharing(dir, content_out, aoc_out, romfs, None)
 }
 
+/// The texture files (`Link` for `Link.Tex1.sbfres`) an option of a mod has without their Tex2, loose or in its packs.
+fn tex1_without_tex2(content: Option<&Path>, aoc: Option<&Path>) -> HashSet<String> {
+    let (mut with, mut without) = (HashSet::new(), HashSet::new());
+    for root in [content, aoc].into_iter().flatten() {
+        for_each_file(root, |name, _| {
+            if let Some((stem, mips, _)) = loose_texture_part(name) {
+                if mips { with.insert(stem) } else { without.insert(stem) };
+            }
+        });
+    }
+    without.retain(|s| !with.contains(s));
+    without
+}
+
+/// The Tex2 files of these textures in the mod's main part, loose or in its packs.
+fn main_tex2(content: &Path, wanted: &HashSet<String>) -> HashMap<String, Arc<Vec<u8>>> {
+    let mut found = HashMap::new();
+    if !wanted.is_empty() {
+        for_each_file(content, |name, read| {
+            if let Some((stem, true, 0)) = loose_texture_part(name)
+                && wanted.contains(&stem)
+                && !found.contains_key(&stem)
+                && let Some(d) = read()
+            {
+                found.insert(stem, Arc::new(d));
+            }
+        });
+    }
+    found
+}
+
+/// Calls `f` with the name of every file under `root`, those inside its packs too, and a way to read it.
+fn for_each_file(root: &Path, mut f: impl FnMut(&str, &dyn Fn() -> Option<Vec<u8>>)) {
+    let mut files = Vec::new();
+    walk(root, &mut files);
+    let (packs, loose): (Vec<_>, Vec<_>) =
+        files.into_iter().partition(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pack")));
+    for p in loose {
+        f(&p.file_name().unwrap_or_default().to_string_lossy(), &|| fs::read(&p).ok());
+    }
+    for p in packs {
+        let Ok(b) = fs::read(&p) else { continue };
+        let b = if b.starts_with(b"Yaz0") { yaz0::decompress(&b).unwrap_or_default() } else { b };
+        let Ok(sarc) = Sarc::new(b.as_slice()) else { continue };
+        for x in sarc.files() {
+            let Some(name) = x.name() else { continue };
+            f(name.rsplit('/').next().unwrap_or(name), &|| Some(x.data().to_vec()));
+        }
+    }
+}
+
 fn convert_mod_sharing(
     dir: &Path,
     content_out: &Path,
@@ -1023,6 +1082,9 @@ fn convert_mod_sharing(
                 }
             }
         }
+    }
+    if let Some(base) = base {
+        report.main_tex2 = main_tex2(base, &tex1_without_tex2(content.as_deref(), aoc.as_deref()));
     }
     let base_models = base.map(|b| b.join("Model")).filter(|d| d.is_dir());
     let shared_models = content.as_ref().map(|c| c.join("Model")).filter(|d| d.is_dir());
@@ -1074,9 +1136,11 @@ fn convert_mod_sharing(
                     found
                 };
                 let dir = rel_s.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
+                let tex2 = parts_of("Tex2", 0);
                 textures.push(TexJob {
                     tex1: parts_of("Tex1", lead),
-                    tex2: parts_of("Tex2", 0),
+                    main_tex2: if tex2.is_empty() { report.main_tex2.get(&stem).cloned() } else { None },
+                    tex2,
                     place: format!("{prefix}{dir}{stem}.Tex.sbfres"),
                     to: dst.join(rel).with_file_name(format!("{stem}.Tex.sbfres")),
                     stem,
