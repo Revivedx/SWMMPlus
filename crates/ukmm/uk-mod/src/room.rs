@@ -25,6 +25,16 @@ impl Room {
     }
 }
 
+impl Held<'_> {
+    /// The file is done and only this much of it is still in memory: the rest is room for others.
+    pub(crate) fn shrink(&mut self, size: u64) {
+        let less = self.1.saturating_sub(size);
+        *self.0.used.lock() -= less;
+        self.1 -= less;
+        self.0.freed.notify_all();
+    }
+}
+
 impl Drop for Held<'_> {
     fn drop(&mut self) {
         *self.0.used.lock() -= self.1;

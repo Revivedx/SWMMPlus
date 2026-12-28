@@ -597,12 +597,14 @@ impl BnpConverter {
 
         let opt_dir = root.join("options");
         if opt_dir.exists() {
-            for option in fs::read_dir(opt_dir)?.filter_map(|r| {
+            let mut options: Vec<PathBuf> = fs::read_dir(opt_dir)?.filter_map(|r| {
                 r.ok().and_then(|r| {
                     let path = r.path();
                     path.is_dir().then_some(path)
                 })
-            }) {
+            }).collect();
+            options.sort_unstable();
+            for option in options {
                 log::info!(
                     "Processing BNP logs for option {}",
                     option
@@ -746,4 +748,72 @@ pub fn convert_bnp(core: &crate::core::Manager, path: &Path) -> Result<PathBuf> 
     let packaged = new_mod.pack()?;
     crate::import::note_origin(core, &packaged);
     Ok(packaged)
+}
+
+#[cfg(test)]
+mod tests {
+    use roead::Endian;
+
+    use super::*;
+
+    fn folders() -> (&'static str, &'static str) {
+        uk_content::platform_prefixes(uk_content::prelude::Endian::Little)
+    }
+
+    fn pack_with(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let mut pack = SarcWriter::new(Endian::Little);
+        for (name, data) in files {
+            pack.add_file(*name, data.clone());
+        }
+        pack.to_binary()
+    }
+
+    /// Two packs of a mod can change the same file in different ways: the same one is kept on every install, also when
+    /// its pack takes much longer than the others.
+    #[test]
+    fn a_mod_gives_the_same_files_every_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let actors = dir.path().join("mod").join(folders().0).join("Actor/Pack");
+        std::fs::create_dir_all(&actors).unwrap();
+        let mut seed = 1u32;
+        let slow = std::iter::repeat_with(|| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 24) as u8
+        });
+        let slow: Vec<u8> = slow.take(2 << 20).collect();
+        for n in 0..12 {
+            let mut files = vec![("Test/Shared.bin", format!("changed by pack {n:02}").into_bytes())];
+            if n == 0 {
+                files.push(("Test/Slow.bin", slow.clone()));
+            }
+            std::fs::write(actors.join(format!("Test_{n:02}.sbactorpack")), pack_with(&files)).unwrap();
+        }
+        let meta = r#"{"name":"Test","desc":"","version":"1","platform":"switch","options":{}}"#;
+        std::fs::write(dir.path().join("mod/info.json"), meta).unwrap();
+
+        let install = |n: usize| {
+            let out = dir.path().join(format!("{n}.zip"));
+            ModPacker::new(dir.path().join("mod"), &out, None, vec![]).unwrap().pack().unwrap();
+            std::fs::read(out).unwrap()
+        };
+        let first = install(0);
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&first)).unwrap();
+        let mut shared = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name("Test/Shared.bin").unwrap(), &mut shared).unwrap();
+        let mut other = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name("Test/Slow.bin").unwrap(), &mut other).unwrap();
+        assert!(other.len() > shared.len());
+        for n in 1..20 {
+            assert!(install(n) == first, "install {n} is different");
+        }
+        // (the kept one is the first pack's: alone, it gives the same resource)
+        for n in 1..12 {
+            std::fs::remove_file(actors.join(format!("Test_{n:02}.sbactorpack"))).unwrap();
+        }
+        let alone = install(20);
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&alone)).unwrap();
+        let mut expected = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name("Test/Shared.bin").unwrap(), &mut expected).unwrap();
+        assert_eq!(shared, expected);
+    }
 }

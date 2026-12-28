@@ -1,7 +1,8 @@
 use std::{
     borrow::Cow,
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet},
     io::Write,
+    panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
     sync::{atomic::AtomicUsize, Arc, LazyLock},
 };
@@ -9,6 +10,7 @@ use std::{
 use anyhow_ext::{Context, Result};
 use botw_utils::hashes::StockHashTable;
 use fs_err as fs;
+use indexmap::{IndexMap, IndexSet};
 use join_str::jstr;
 use jwalk::WalkDir;
 use parking_lot::Mutex;
@@ -32,7 +34,7 @@ use zip::{
 };
 
 use crate::{
-    room::Room,
+    room::{Held, Room},
     ExclusiveOptionGroup, Manifest, Meta, ModOption, ModOptionGroup, ModPlatform,
     MultipleOptionGroup, OptionGroup,
 };
@@ -54,6 +56,28 @@ fn unpacked_size(path: &Path) -> u64 {
             on_disk.max(u32::from_be_bytes([head[4], head[5], head[6], head[7]]) as u64)
         }
         _ => on_disk,
+    }
+}
+
+/// The resources made from one file of the mod, compressed, in the order they were found.
+type Resources = IndexMap<String, Vec<u8>>;
+
+/// The files of a root that are done, put into the ZIP in the order of their paths. Two packs can bring the same resource
+/// with different changes, and only one is kept: the first by path, not the first to be ready, or the same mod would
+/// come out different from one install to the next.
+#[derive(Default)]
+struct InOrder<'a> {
+    next: usize,
+    ready: BTreeMap<usize, (Resources, Held<'a>)>,
+    packed: BTreeSet<String>,
+    failed: Option<anyhow_ext::Error>,
+}
+
+impl InOrder<'_> {
+    /// Nothing waits once a file failed: its turn never comes, and what those after it hold would keep the others out.
+    fn fail(&mut self, error: anyhow_ext::Error) {
+        self.failed.get_or_insert(error);
+        self.ready.clear();
     }
 }
 
@@ -328,15 +352,17 @@ impl ModPacker {
     }
 
     /// Takes the resource, to let go of it as soon as it is serialized: a texture's is as big as the texture.
-    fn write_resource(&self, canon: &str, resource: ResourceData) -> Result<()> {
+    fn pack_resource(&self, canon: &str, resource: ResourceData) -> Result<Vec<u8>> {
         // (a byte takes up to two in the serialized form: room for them now, instead of growing a copy at a time)
         let mut data = Vec::with_capacity(resource.as_binary().map(|b| b.len() * 2 + 64).unwrap_or(0));
         minicbor_ser::to_writer(&resource, &mut data)
             .map_err(|e| anyhow::format_err!("{:?}", e))
             .with_context(|| jstr!("Failed to serialize {canon}"))?;
         drop(resource);
-        let compressed = self.compress(&data)?;
-        drop(data);
+        self.compress(&data)
+    }
+
+    fn write_resource(&self, canon: &str, compressed: &[u8]) -> Result<()> {
         let zip_path = self
             .current_root
             .strip_prefix(&self.source_dir)?
@@ -345,7 +371,7 @@ impl ModPacker {
             log::trace!("Writing {} to ZIP", canon);
             let mut zip = self.zip.lock();
             match zip.start_file(zip_path.to_slash_lossy(), self._zip_opts) {
-                Ok(_) => zip.write_all(&compressed)?,
+                Ok(_) => zip.write_all(compressed)?,
                 Err(zip::result::ZipError::InvalidArchive("Duplicate filename")) => {
                     log::warn!("Attempted to duplicate resource {}, skipping", canon);
                 }
@@ -357,37 +383,38 @@ impl ModPacker {
     }
 
     fn collect_resources(&self, root: PathBuf) -> Result<BTreeSet<String>> {
-        let files = WalkDir::new(&root)
+        let mut files = WalkDir::new(&root)
             .into_iter()
             .filter_map(|f| {
                 f.ok()
                     .and_then(|f| f.file_type().is_file().then(|| f.path()))
             })
             .collect::<Vec<PathBuf>>();
+        files.sort_unstable();
         let total_files = files.len();
         let current_file = AtomicUsize::new(0);
         log::debug!("Resources found in root {}:\n{:#?}", root.display(), &files);
         let room = Room::default();
-        let packed = Mutex::new(BTreeSet::new());
-        let failed = Mutex::new(None);
+        let order = Mutex::new(InOrder::default());
         rayon::in_place_scope(|scope| {
-            for path in files {
-                if failed.lock().is_some() {
+            for (i, path) in files.into_iter().enumerate() {
+                if order.lock().failed.is_some() {
                     break;
                 }
-                let held = room.take(unpacked_size(&path));
-                let (root, current_file, packed, failed) = (&root, &current_file, &packed, &failed);
+                let mut held = room.take(unpacked_size(&path));
+                let (root, current_file, order) = (&root, &current_file, &order);
                 scope.spawn(move |_| {
-                    let _held = held;
-                    match self.collect_resource(&path, root) {
-                        Ok(Some(name)) => {
-                            packed.lock().insert(name);
-                        }
-                        Ok(None) => return,
-                        Err(e) => {
-                            failed.lock().get_or_insert(e);
-                            return;
-                        }
+                    let mut made = Resources::new();
+                    let result = catch_unwind(AssertUnwindSafe(|| self.collect_resource(&path, root, &mut made)));
+                    let result = result.unwrap_or_else(|panic| {
+                        order.lock().fail(anyhow_ext::anyhow!("Failed to process {}", path.display()));
+                        resume_unwind(panic)
+                    });
+                    held.shrink(made.values().map(|data| data.len() as u64).sum());
+                    let modded = matches!(result, Ok(Some(_)));
+                    self.put_in_order(&mut order.lock(), i, result, made, held);
+                    if !modded {
+                        return;
                     }
                     let progress = current_file.load(std::sync::atomic::Ordering::Relaxed) + 1;
                     current_file.store(progress, std::sync::atomic::Ordering::Relaxed);
@@ -403,13 +430,42 @@ impl ModPacker {
                 });
             }
         });
-        match failed.into_inner() {
+        let order = order.into_inner();
+        match order.failed {
             Some(e) => Err(e),
-            None => Ok(packed.into_inner()),
+            None => Ok(order.packed),
         }
     }
 
-    fn collect_resource(&self, path: &Path, root: &Path) -> Result<Option<String>> {
+    /// File `i` is done: writes it if all those before it are written, and then those after it that were waiting for it.
+    fn put_in_order<'a>(
+        &self,
+        order: &mut InOrder<'a>,
+        i: usize,
+        result: Result<Option<String>>,
+        made: Resources,
+        held: Held<'a>,
+    ) {
+        if order.failed.is_some() {
+            return;
+        }
+        let write = || -> Result<()> {
+            order.packed.extend(result?);
+            order.ready.insert(i, (made, held));
+            while let Some((made, _held)) = order.ready.remove(&order.next) {
+                order.next += 1;
+                for (canon, data) in made.iter().filter(|(canon, _)| !self.built_resources.contains(*canon)) {
+                    self.write_resource(canon, data)?;
+                }
+            }
+            Ok(())
+        };
+        if let Err(e) = write() {
+            order.fail(e);
+        }
+    }
+
+    fn collect_resource(&self, path: &Path, root: &Path, made: &mut Resources) -> Result<Option<String>> {
         log::trace!("Processing resource at {}", path.display());
         let name: String = path
             .strip_prefix(&self.current_root)
@@ -432,10 +488,8 @@ impl ModPacker {
             .unwrap_or(false)
             && file_data.is_empty()
         {
-            self.write_resource(
-                "Aoc/0010/Pack/AocMainField.pack",
-                ResourceData::Sarc(Default::default()),
-            )?;
+            let canon = "Aoc/0010/Pack/AocMainField.pack";
+            made.insert(canon.into(), self.pack_resource(canon, ResourceData::Sarc(Default::default()))?);
             return Ok(Some("Pack/AocMainField.pack".into()));
         }
 
@@ -469,7 +523,7 @@ impl ModPacker {
                 v.1
             );
         }
-        self.process_resource(name.clone(), canon.clone(), resource, false)
+        self.process_resource(name.clone(), canon.clone(), resource, false, made)
             .with_context(|| jstr!("Failed to process resource {&canon}"))?;
         if !is_mergeable && is_pack {
             log::trace!(
@@ -481,6 +535,7 @@ impl ModPacker {
                 name.as_str().as_ref(),
                 self.hash_table.is_file_new(&canon),
                 canon.starts_with("Aoc"),
+                made,
             )
             .with_context(|| jstr!("Failed to process SARC file {&canon}"))?;
         }
@@ -496,8 +551,9 @@ impl ModPacker {
         canon: String,
         mut resource: ResourceData,
         in_new_sarc: bool,
+        made: &mut Resources,
     ) -> Result<()> {
-        if self.built_resources.contains(&canon) {
+        if made.contains_key(&canon) || self.built_resources.contains(&canon) {
             log::trace!("Already processed {}, skipping", &canon);
             return Ok(());
         }
@@ -522,7 +578,9 @@ impl ModPacker {
                 log::trace!("{} not modded, skipping", &canon);
                 return Ok(());
             }
-            return self.write_resource(&canon, resource);
+            let data = self.pack_resource(&canon, resource)?;
+            made.insert(canon, data);
+            return Ok(());
         }
         let prefixes = platform_prefixes(self.endian);
         let ref_name = name
@@ -603,12 +661,19 @@ impl ModPacker {
             }
         }
 
-        self.write_resource(&canon, resource)?;
-
+        let data = self.pack_resource(&canon, resource)?;
+        made.insert(canon, data);
         Ok(())
     }
 
-    fn process_sarc(&self, sarc: Sarc, path: &Path, is_new_sarc: bool, is_aoc: bool) -> Result<()> {
+    fn process_sarc(
+        &self,
+        sarc: Sarc,
+        path: &Path,
+        is_new_sarc: bool,
+        is_aoc: bool,
+        made: &mut Resources,
+    ) -> Result<()> {
         for file in sarc.files() {
             if file.data.is_empty() {
                 continue;
@@ -641,7 +706,7 @@ impl ModPacker {
                     v.1
                 );
             }
-            self.process_resource((&name).into(), canon.clone(), resource, is_new_sarc)?;
+            self.process_resource((&name).into(), canon.clone(), resource, is_new_sarc, made)?;
             if is_mergeable_sarc(canon.as_str(), file_data.as_ref()) {
                 log::trace!(
                     "Resource {} in SARC {} is a mergeable SARC, processing contents",
@@ -653,6 +718,7 @@ impl ModPacker {
                     name.as_ref(),
                     is_new_sarc,
                     is_aoc,
+                    made,
                 )
                 .with_context(|| {
                     jstr!("Failed to process {&canon} in SARC {&path.display().to_string()}")
@@ -711,10 +777,8 @@ impl ModPacker {
                 .any(|f| f.contains("Map/MainField"))
                 && !manifest.aoc_files.contains("Pack/AocMainField.pack")
             {
-                self_.write_resource(
-                    "Aoc/0010/Pack/AocMainField.pack",
-                    ResourceData::Sarc(Default::default()),
-                )?;
+                let canon = "Aoc/0010/Pack/AocMainField.pack";
+                self_.write_resource(canon, &self_.pack_resource(canon, ResourceData::Sarc(Default::default()))?)?;
                 manifest.aoc_files.insert("Pack/AocMainField.pack".into());
             }
             let manifest = serde_yaml::to_string(&manifest)?;
@@ -735,7 +799,7 @@ impl ModPacker {
 
     fn collect_roots(&self) -> Vec<PathBuf> {
         let opt_root = self.source_dir.join("options");
-        let mut roots = HashSet::new();
+        let mut roots = IndexSet::new();
         for group in &self.meta.options {
             roots.extend(group.options().iter().map(|opt| opt_root.join(&opt.path)))
         }
@@ -803,7 +867,6 @@ impl ModPacker {
 
 #[cfg(test)]
 mod tests {
-    use indexmap::IndexMap;
     use uk_reader::ResourceReader;
 
     use super::*;
