@@ -4,9 +4,12 @@ pub mod eft;
 pub mod flim;
 pub mod gx2;
 pub mod resample;
+pub mod swizzle;
 pub mod tegra;
 
 use anyhow_ext::{Context, Result, bail};
+
+use swizzle::Swizzle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FormatInfo {
@@ -171,6 +174,10 @@ pub fn add_missing_from(tex: &[u8], theirs: &[u8], fres_name: &str) -> Result<(V
 pub struct Converted {
     pub textures: usize,
     pub notes: Vec<String>,
+    /// Textures whose header had lost its swizzle bits, read with their Tex2 twin's: a line for the log each.
+    pub reswizzled: Vec<String>,
+    /// Textures whose header has none while the twin has some, and whose data gave no reason to change that.
+    pub zero_kept: usize,
 }
 
 pub fn convert_wiiu_parts(name: &str, tex1: &[&[u8]], tex2: Option<&[u8]>) -> Result<(Vec<u8>, Converted)> {
@@ -179,6 +186,12 @@ pub fn convert_wiiu_parts(name: &str, tex1: &[&[u8]], tex2: Option<&[u8]>) -> Re
 
 pub fn convert_wiiu_split(name: &str, tex1: &[&[u8]], tex2: &[&[u8]]) -> Result<(Vec<u8>, Converted)> {
     let (textures, report) = wiiu_textures(tex1, tex2)?;
+    for line in &report.reswizzled {
+        log::info!("{name}: {line}");
+    }
+    if report.zero_kept > 0 {
+        log::info!("{name}: {} textures have no swizzle in Tex1 but one in Tex2, and were read as Tex1 says", report.zero_kept);
+    }
     let bntx = bntx::write("textures", &textures)?;
     let fres = tex_sbfres(&format!("{name}.Tex"), &bntx)?;
     Ok((roead::yaz0::compress(&fres), report))
@@ -243,7 +256,28 @@ fn wiiu_textures(tex1: &[&[u8]], tex2: &[&[u8]]) -> Result<(Vec<bntx::Texture>, 
         };
         let format = gx2::to_bntx_format(base.format)
             .with_context(|| format!("{}: Wii U texture format {:#x} isn't supported yet", base.name, base.format))?;
-        let mut levels = gx2::untile_all(base, mips).with_context(|| base.name.to_string())?;
+        let mut read_with = Swizzle::of(base);
+        if let (Some(t), Some(m)) = (twin, mips)
+            && let Some(settled) = swizzle::settle(base, m, t.swizzle)
+        {
+            if settled == read_with {
+                report.zero_kept += 1;
+            } else {
+                let part = match (settled.image != base.swizzle, settled.mips != base.swizzle) {
+                    (true, true) => "picture and mip levels",
+                    (true, false) => "picture",
+                    _ => "mip levels",
+                };
+                report.reswizzled.push(format!(
+                    "{}: {part} read with swizzle {:#x} from Tex2, Tex1 says {:#x}",
+                    base.name,
+                    settled.image.max(settled.mips) & swizzle::MASK,
+                    base.swizzle & swizzle::MASK
+                ));
+            }
+            read_with = settled;
+        }
+        let mut levels = gx2::untile_all_with(base, mips, read_with).with_context(|| base.name.to_string())?;
         if base.format & 0x3f == 0x0a {
             for l in &mut levels {
                 for px in l.chunks_mut(2) {

@@ -1,5 +1,6 @@
 use anyhow_ext::{Context, Result, bail};
 
+use super::swizzle::{MASK, Swizzle};
 use crate::bfres::model::{UserData, UserValue};
 
 #[derive(Debug, Clone)]
@@ -425,14 +426,26 @@ pub fn untile_slice(data: &[u8], slice: u32, l: &LevelInfo, bpp: u32, swizzle: u
     Ok(out)
 }
 
+/// Where a mip level (1 and up) starts in the mip data, and its bytes.
+pub fn mip_level<'a>(s: &Surface, mips: &'a [u8], level: u32, l: &LevelInfo) -> Option<(u32, &'a [u8])> {
+    let at = if level == 1 { 0 } else { *s.mip_offsets.get(level as usize - 1)? };
+    let n = slices(s);
+    let room = l.size.checked_mul(if n > 1 { next_pow2(n) } else { 1 })?;
+    Some((at, mips.get(at as usize..at.checked_add(room)? as usize)?))
+}
+
 pub fn untile_all(s: &Surface, mips: Option<&[u8]>) -> Result<Vec<Vec<u8>>> {
+    untile_all_with(s, mips, Swizzle::of(s))
+}
+
+pub fn untile_all_with(s: &Surface, mips: Option<&[u8]>, swizzle: Swizzle) -> Result<Vec<Vec<u8>>> {
     let (bpp, _) = format_bits(s.format).with_context(|| format!("texture format {:#x} isn't supported", s.format))?;
     let l0 = level_info(s, 0)?;
     let n = slices(s);
-    let untile_level = |data: &[u8], l: &LevelInfo| -> Result<Vec<u8>> {
+    let untile_level = |data: &[u8], l: &LevelInfo, swizzle: u32| -> Result<Vec<u8>> {
         let mut out = Vec::new();
         for k in 0..n {
-            out.extend(untile_slice(data, k, l, bpp, s.swizzle)?);
+            out.extend(untile_slice(data, k, l, bpp, swizzle)?);
         }
         Ok(out)
     };
@@ -455,7 +468,7 @@ pub fn untile_all(s: &Surface, mips: Option<&[u8]>) -> Result<Vec<Vec<u8>>> {
         );
     }
     let image = s.image.get(..(l0.size * n) as usize).context("texture data is cut short")?;
-    let mut levels = vec![untile_level(image, &l0)?];
+    let mut levels = vec![untile_level(image, &l0, swizzle.image)?];
     let Some(mips) = mips else { return Ok(levels) };
     if s.mips <= 1 {
         return Ok(levels);
@@ -469,17 +482,16 @@ pub fn untile_all(s: &Surface, mips: Option<&[u8]>) -> Result<Vec<Vec<u8>>> {
         let li = level_info(s, level)?;
         let at = if level == 1 { 0 } else { s.mip_offsets[level as usize - 1] };
         let plain = align(end, li.base_align);
-        let shifted = align(end + if prev_macro { s.swizzle & 0x700 } else { 0 }, li.base_align);
+        let shifted = align(end + if prev_macro { swizzle.mips & MASK } else { 0 }, li.base_align);
         if level > 1 && at != plain && at != shifted {
             log::warn!("{}: mip level {level} isn't where its layout puts it ({at:#x} / {plain:#x}): read where the header says", s.name);
         }
-        let room = li.size * if n > 1 { next_pow2(n) } else { 1 };
-        let Some(data) = mips.get(at as usize..(at + room) as usize) else {
+        let Some((at, data)) = mip_level(s, mips, level, &li) else {
             log::warn!("{}: mip levels from {level} on are cut short: left out", s.name);
             break;
         };
-        levels.push(untile_level(data, &li)?);
-        end = at + room;
+        levels.push(untile_level(data, &li, swizzle.mips)?);
+        end = at + data.len() as u32;
         prev_macro = li.tile_mode >= 4;
     }
     if end > s.mip_size {
