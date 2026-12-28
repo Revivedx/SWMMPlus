@@ -816,4 +816,41 @@ mod tests {
         std::io::Read::read_to_end(&mut zip.by_name("Test/Shared.bin").unwrap(), &mut expected).unwrap();
         assert_eq!(shared, expected);
     }
+
+    /// Drop tables of one pack are all kept: each is put in by reading and writing the whole pack.
+    #[test]
+    fn every_drop_table_of_a_pack_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let (content, aoc) = folders();
+        let pack = root.join(content).join("Actor/Pack/Test.sbactorpack");
+        std::fs::create_dir_all(pack.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(root.join("logs")).unwrap();
+        let table = r#"{"Normal":{"repeat_num_min":1,"repeat_num_max":2,"approach_type":0,"occurrence_speed_type":0,"items":{"Item_A":100.0}}}"#;
+        let log = (0..16)
+            .map(|n| format!(r#""{content}/Actor/Pack/Test.sbactorpack//Actor/DropTable/Test_{n:02}.bdrop":{table}"#))
+            .collect::<Vec<_>>();
+        std::fs::write(root.join("logs/drops.json"), format!("{{{}}}", log.join(","))).unwrap();
+        let converter = BnpConverter {
+            dump: Arc::new(ResourceReader::from_unpacked_mod(&root).unwrap()),
+            game_lang: Language::USen,
+            platform: Platform::Switch,
+            path: root.clone(),
+            current_root: root.clone(),
+            content,
+            aoc,
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+            from_wiiu: false,
+        };
+        for _ in 0..20 {
+            std::fs::write(&pack, pack_with(&[("Actor/Test.bin", vec![0; 64])])).unwrap();
+            converter.handle_drops().unwrap();
+            let made = Sarc::new(std::fs::read(&pack).unwrap()).unwrap();
+            assert_eq!(made.files().filter(|f| f.name().is_some_and(|n| n.ends_with(".bdrop"))).count(), 16);
+        }
+    }
 }

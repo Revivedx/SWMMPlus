@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use anyhow_ext::{Context, Result};
 use fs_err as fs;
 use rayon::prelude::*;
@@ -37,9 +39,16 @@ impl BnpConverter {
             let text = fs::read_to_string(drops_path)?;
             let do_refs = text.contains(UNDERRIDE);
             let drops: DropDiff = serde_json::from_str(&text)?;
-            drops
+            // Each table is put into its pack by reading and writing the whole pack: those of one pack go one after another,
+            // or one of them could be lost.
+            let mut packs: BTreeMap<String, BTreeMap<String, DropTables>> = BTreeMap::new();
+            for (path, tables) in drops {
+                let pack = path.split("//").next().unwrap_or_default().to_string();
+                packs.entry(pack).or_default().insert(path, tables);
+            }
+            packs
                 .into_par_iter()
-                .try_for_each(|(path, tables)| -> Result<()> {
+                .try_for_each(|(_, files)| files.into_iter().try_for_each(|(path, tables)| -> Result<()> {
                     let ref_drop = if do_refs {
                         self.dump
                             .get_data(path.split("//").last().context("Bad drop diff")?)
@@ -144,7 +153,7 @@ impl BnpConverter {
                     )
                     .with_context(|| format!("Failed to save drop table from diff to {path}"))?;
                     Ok(())
-                })?;
+                }))?;
         }
         Ok(())
     }
