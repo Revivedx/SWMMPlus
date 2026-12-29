@@ -537,7 +537,8 @@ impl Manager {
         let whole = {
             let settings = self.settings.upgrade().context("YIKES, the settings manager is gone")?;
             let settings = settings.read();
-            Self::merge_state_path(&settings).is_file()
+            // (a folder from an older version isn't: what this merge leaves alone is taken as it should be)
+            fs::read_to_string(Self::merge_state_path(&settings)).is_ok_and(|s| s.starts_with(MERGE_VERSION))
         };
         if manifest.is_none() || whole {
             return self.merge(manifest);
@@ -656,8 +657,20 @@ impl Manager {
             // What the mods don't change goes back to the game's own bytes (stock.rs). A pack written again there
             // may be a little bigger than the one the size estimates were made from.
             let (content, aoc) = platform_prefixes(settings.current_mode.into());
-            let restored =
-                crate::stock::restore_merged(&out_dir.join(content), &out_dir.join(aoc), game, None);
+            // Only what this merge made: the rest went back when it was made. The game's texts are made too, in the
+            // game's language, which the manifest may not name.
+            let made: std::collections::HashSet<_> = rebuilt.iter().map(|f| f.to_lowercase()).collect();
+            let only = |file: &str, dlc: bool| {
+                let file = file.to_lowercase();
+                let name = if dlc { format!("aoc/0010/{}", file.trim_start_matches("aoc/0010/")) } else { file };
+                name.starts_with("pack/bootup_") || made.contains(&name)
+            };
+            let restored = crate::stock::restore_merged(
+                &out_dir.join(content),
+                &out_dir.join(aoc),
+                game,
+                if full_remerge { None } else { Some(&only) },
+            );
             let mut rewritten = restored.rewritten;
             // Effect and sound link tables a mod made on 1.6.0 carries whole, in a layout 1.9.0 can't read (xlink.rs).
             for table in crate::xlink::fix_old_tables(&out_dir.join(content), &game.romfs) {

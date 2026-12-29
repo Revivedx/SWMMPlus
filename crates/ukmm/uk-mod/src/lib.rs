@@ -13,7 +13,7 @@ use uk_content::{
     util::{HashSet, IndexMap},
 };
 pub mod pack;
-mod room;
+pub mod room;
 pub mod unpack;
 pub use zstd;
 

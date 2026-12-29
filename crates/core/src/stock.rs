@@ -5,7 +5,7 @@
 //! more thing that can go wrong on a game version the parsers weren't written for. After a merge, each file inside a
 //! rebuilt pack that still says what the player's own game file says gets the game's bytes back.
 
-use std::path::Path;
+use std::{io::Read, path::Path};
 
 use anyhow_ext::{Context, Result};
 use fs_err as fs;
@@ -17,8 +17,9 @@ use roead::{
 };
 
 use uk_content::{message::Msyt, resource::MergeableResource};
+use uk_mod::room::{Room, unpacked_size};
 
-use crate::savage_wind::GameFiles;
+use crate::{game_dir::GameDir, savage_wind::GameFiles};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Restored {
@@ -128,7 +129,16 @@ fn restore_sarc(built: &[u8], stock: &[u8], prefix: &str, out: &mut Restored) ->
     changed.then(|| writer.to_binary())
 }
 
-fn restore_file(path: &Path, stock: Vec<u8>, name: &str, dlc: bool, out: &mut Restored) -> Result<()> {
+/// Whether the file is a pack, compressed or not, from its first bytes. Compressed, they are as they are: the first
+/// block's flags say eight bytes follow, and "SARC" repeats nothing that could be a reference.
+fn is_pack(path: &Path) -> bool {
+    let mut head = Vec::with_capacity(0x15);
+    let read = std::fs::File::open(path).and_then(|f| f.take(0x15).read_to_end(&mut head));
+    read.is_ok() && (head.starts_with(b"SARC") || (head.starts_with(b"Yaz0") && head.get(0x11..0x15) == Some(b"SARC")))
+}
+
+fn restore_file(path: &Path, game: &GameDir, rel: &str, name: &str, dlc: bool, out: &mut Restored) -> Result<()> {
+    let stock = game.read(rel)?;
     let built = fs::read(path)?;
     if built == stock {
         return Ok(());
@@ -161,6 +171,16 @@ fn walk(root: &Path, dir: &Path, files: &mut Vec<String>) {
     }
 }
 
+impl Restored {
+    /// (each thread's own, added up in the order of the files)
+    fn add(&mut self, other: Restored) {
+        self.same += other.same;
+        self.restored += other.restored;
+        self.modded.extend(other.modded);
+        self.rewritten.extend(other.rewritten);
+    }
+}
+
 /// Runs over the merged mods (`content` and `aoc` are the merged folders for the base game and the DLC) after a
 /// merge. `only` limits it to the files that merge rebuilt; None checks everything.
 pub fn restore_merged(
@@ -169,30 +189,40 @@ pub fn restore_merged(
     game: &GameFiles,
     only: Option<&dyn Fn(&str, bool) -> bool>,
 ) -> Restored {
-    let mut out = Restored::default();
+    let mut packs = Vec::new();
     for (root, dlc) in [(content, false), (aoc, true)] {
         let mut files = Vec::new();
         walk(root, root, &mut files);
         for file in files {
-            if only.is_some_and(|only| !only(&file, dlc)) {
-                continue;
+            let path = root.join(&file);
+            // (an HD texture pack is gigabytes of files that aren't packs, SWMMPlus#39)
+            if only.is_none_or(|only| only(&file, dlc)) && is_pack(&path) {
+                packs.push((path, file, dlc));
             }
-            let rel = file.strip_prefix("Aoc/0010/").unwrap_or(&file);
-            let game_file = if dlc {
+        }
+    }
+    let room = Room::default();
+    let mut done: Vec<Restored> = packs.iter().map(|_| Restored::default()).collect();
+    rayon::in_place_scope(|scope| {
+        for ((path, file, dlc), out) in packs.iter().zip(done.iter_mut()) {
+            let rel = file.strip_prefix("Aoc/0010/").unwrap_or(file);
+            let game_dir = if *dlc {
                 game.all_aoc.iter().rev().find(|a| a.is_file(rel))
             } else {
                 Some(&game.romfs).filter(|r| r.is_file(rel))
             };
-            let Some(game_dir) = game_file else { continue };
-            let restored = game_dir
-                .read(rel)
-                .map_err(anyhow_ext::Error::from)
-                .and_then(|stock| restore_file(&root.join(&file), stock, &file, dlc, &mut out));
-            if let Err(e) = restored {
-                log::warn!("Couldn't compare {file} with the game's own: {e:?}");
-            }
+            let Some(game_dir) = game_dir else { continue };
+            let held = room.take(unpacked_size(path));
+            scope.spawn(move |_| {
+                let _held = held;
+                if let Err(e) = restore_file(path, game_dir, rel, file, *dlc, out) {
+                    log::warn!("Couldn't compare {file} with the game's own: {e:?}");
+                }
+            });
         }
-    }
+    });
+    let mut out = Restored::default();
+    done.into_iter().for_each(|r| out.add(r));
     log::info!(
         "Packs the mods touch: {} files inside kept the game's bytes, {} got them back, {} are modded",
         out.same,
@@ -229,6 +259,23 @@ mod tests {
         assert_ne!(a, b);
         assert!(same_content("p.pack", &a, &b));
         assert!(!same_content("p.pack", &a, &sarc(&[("a.bin", &text)], 4)));
+    }
+
+    #[test]
+    fn a_pack_is_told_from_its_first_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file");
+        let pack = sarc(&[("a.bin", b"0123456789abcdef0123456789abcdef")], 4);
+        for (data, is) in [
+            (pack.clone(), true),
+            (compress(&pack), true),
+            (compress(b"FRES    SARC SARC SARC SARC"), false),
+            (b"FRES".to_vec(), false),
+            (Vec::new(), false),
+        ] {
+            fs::write(&path, data).unwrap();
+            assert_eq!(is_pack(&path), is);
+        }
     }
 
     #[test]

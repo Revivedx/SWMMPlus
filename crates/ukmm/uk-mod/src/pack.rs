@@ -34,7 +34,7 @@ use zip::{
 };
 
 use crate::{
-    room::{Held, Room},
+    room::{unpacked_size, Held, Room},
     ExclusiveOptionGroup, Manifest, Meta, ModOption, ModOptionGroup, ModPlatform,
     MultipleOptionGroup, OptionGroup,
 };
@@ -45,19 +45,6 @@ static NX_HASH_TABLE: LazyLock<StockHashTable> =
     LazyLock::new(|| StockHashTable::new(&botw_utils::hashes::Platform::Switch));
 static WIIU_HASH_TABLE: LazyLock<StockHashTable> =
     LazyLock::new(|| StockHashTable::new(&botw_utils::hashes::Platform::WiiU));
-
-/// The size of a file once decompressed: what its Yaz0 header says, or its size on disk.
-fn unpacked_size(path: &Path) -> u64 {
-    let mut head = [0u8; 8];
-    let Ok(mut file) = std::fs::File::open(path) else { return 0 };
-    let on_disk = file.metadata().map(|m| m.len()).unwrap_or(0);
-    match std::io::Read::read_exact(&mut file, &mut head) {
-        Ok(()) if head.starts_with(b"Yaz0") => {
-            on_disk.max(u32::from_be_bytes([head[4], head[5], head[6], head[7]]) as u64)
-        }
-        _ => on_disk,
-    }
-}
 
 /// The resources made from one file of the mod, compressed, in the order they were found.
 type Resources = IndexMap<String, Vec<u8>>;

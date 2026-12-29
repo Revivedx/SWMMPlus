@@ -7,15 +7,15 @@ const AT_ONCE: u64 = 256 << 20;
 /// Lets files in until they add up to AT_ONCE; a bigger one goes in alone. Only the thread that hands the files out
 /// waits here, never one that works on them.
 #[derive(Default)]
-pub(crate) struct Room {
+pub struct Room {
     used: Mutex<u64>,
     freed: Condvar,
 }
 
-pub(crate) struct Held<'a>(&'a Room, u64);
+pub struct Held<'a>(&'a Room, u64);
 
 impl Room {
-    pub(crate) fn take(&self, size: u64) -> Held<'_> {
+    pub fn take(&self, size: u64) -> Held<'_> {
         let mut used = self.used.lock();
         while *used > 0 && *used + size > AT_ONCE {
             self.freed.wait(&mut used);
@@ -27,7 +27,7 @@ impl Room {
 
 impl Held<'_> {
     /// The file is done and only this much of it is still in memory: the rest is room for others.
-    pub(crate) fn shrink(&mut self, size: u64) {
+    pub fn shrink(&mut self, size: u64) {
         let less = self.1.saturating_sub(size);
         *self.0.used.lock() -= less;
         self.1 -= less;
@@ -39,5 +39,18 @@ impl Drop for Held<'_> {
     fn drop(&mut self) {
         *self.0.used.lock() -= self.1;
         self.0.freed.notify_all();
+    }
+}
+
+/// The size of a file once decompressed: what its Yaz0 header says, or its size on disk.
+pub fn unpacked_size(path: &std::path::Path) -> u64 {
+    let mut head = [0u8; 8];
+    let Ok(mut file) = std::fs::File::open(path) else { return 0 };
+    let on_disk = file.metadata().map(|m| m.len()).unwrap_or(0);
+    match std::io::Read::read_exact(&mut file, &mut head) {
+        Ok(()) if head.starts_with(b"Yaz0") => {
+            on_disk.max(u32::from_be_bytes([head[4], head[5], head[6], head[7]]) as u64)
+        }
+        _ => on_disk,
     }
 }
