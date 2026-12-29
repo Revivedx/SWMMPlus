@@ -312,6 +312,15 @@ fn load_unapplied(core: &Manager) -> HashMap<String, Unapplied> {
     settings.profiles().map(|p| (p.as_str().into(), swmm_core::mods::load_unapplied(&dir, p.as_str()))).collect()
 }
 
+/// The font whose characters come first: Chinese, Japanese and Korean share many that each draws its own way.
+fn cjk_font(language: LocLang) -> &'static str {
+    match language {
+        LocLang::SimpleChinese => "NotoSC",
+        LocLang::Korean => "NotoKR",
+        _ => "NotoJP",
+    }
+}
+
 impl App {
     fn new(cc: &eframe::CreationContext, ui_state: UiState) -> Self {
         #[cfg(not(windows))]
@@ -323,8 +332,8 @@ impl App {
                     .unwrap_or(1.0),
             );
         }
-        swmm_widgets::load_fonts(&cc.egui_ctx);
         let core = Arc::new(Manager::init().unwrap());
+        swmm_widgets::load_fonts(&cc.egui_ctx, cjk_font(core.settings().lang));
         // Before any text is made: the notices of the start came out in English.
         LOCALIZATION.write().update_language(&core.settings().lang);
         frame::auto_configure_on_start(&core);

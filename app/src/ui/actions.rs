@@ -373,6 +373,8 @@ impl App {
                 }
                 Message::SetLanguage(lang) => {
                     LOCALIZATION.write().update_language(&lang);
+                    swmm_widgets::load_fonts(ctx, cjk_font(lang));
+                    self.game_status = frame::GameStatus::check(&self.core);
                 }
                 Message::SelectFile => {
                     if let Some(mut paths) = rfd::FileDialog::new()

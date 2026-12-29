@@ -4,6 +4,8 @@ mod paths;
 pub mod visuals;
 pub use egui;
 pub use egui_extras;
+use std::sync::LazyLock;
+
 use font_loader::system_fonts::FontPropertyBuilder;
 use include_flate::flate;
 pub use paths::PathNode;
@@ -81,7 +83,28 @@ pub const TITLE_FAMILY: &str = "Title";
 
 const CJK_FONTS: &[&str] = &["NotoJP", "NotoKR", "NotoSC"];
 
-pub fn load_fonts(context: &egui::Context) {
+/// Sets the program's fonts, with `first` before the others of `CJK_FONTS`.
+pub fn load_fonts(context: &egui::Context, first: &str) {
+    // (read once: this is called again when the language changes)
+    static FONTS: LazyLock<egui::FontDefinitions> = LazyLock::new(read_fonts);
+    let mut fonts = FONTS.clone();
+    for family in fonts.families.values_mut() {
+        put_first(family, first);
+    }
+    context.set_fonts(fonts);
+}
+
+/// Moves `first`, or its bold one, before the other fonts of `CJK_FONTS` in a family.
+fn put_first(family: &mut [String], first: &str) {
+    let cjk = |name: &String| CJK_FONTS.contains(&name.trim_end_matches("Bold"));
+    let start = family.iter().position(cjk);
+    let place = family.iter().position(|name| name.trim_end_matches("Bold") == first);
+    if let (Some(start), Some(place)) = (start, place) {
+        family[start..=place].rotate_right(1);
+    }
+}
+
+fn read_fonts() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     let font_to_try = if cfg!(windows) {
         "Segoe UI".to_owned()
@@ -187,5 +210,24 @@ pub fn load_fonts(context: &egui::Context) {
                 .map(|n| n.to_owned())
                 .collect(),
         );
-    context.set_fonts(fonts);
+    fonts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_language_s_font_comes_first() {
+        let order = |first: &str, family: &str| {
+            let mut names: Vec<String> = family.split(' ').map(str::to_owned).collect();
+            put_first(&mut names, first);
+            names.join(" ")
+        };
+        let family = "System Noto NotoJP NotoKR NotoSC FontAwesome";
+        assert_eq!(order("NotoSC", family), "System Noto NotoSC NotoJP NotoKR FontAwesome");
+        assert_eq!(order("NotoJP", family), family);
+        assert_eq!(order("NotoKR", "Bold NotoBold NotoJPBold NotoKRBold"), "Bold NotoBold NotoKRBold NotoJPBold");
+        assert_eq!(order("NotoSC", "NotoBold NotoJPBold NotoKRBold"), "NotoBold NotoJPBold NotoKRBold");
+    }
 }
