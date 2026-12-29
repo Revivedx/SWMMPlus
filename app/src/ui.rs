@@ -22,7 +22,7 @@ pub mod update;
 mod window;
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     fmt::Write,
     ops::DerefMut,
     path::PathBuf,
@@ -50,7 +50,7 @@ use swmm_i18n::*;
 use swmm_i18n::string_ext::LocString;
 use swmm_core::{
     core::Manager,
-    mods::{LookupMod, Mod},
+    mods::{LookupMod, Mod, Unapplied},
     settings::{Platform, Settings},
 };
 use uk_mod::{Manifest, ModPlatform};
@@ -251,6 +251,8 @@ pub struct App {
     core: Arc<Manager>,
     channel: (MessageSender, Receiver<Message>),
     mods: Vec<Mod>,
+    /// The profile `mods` is of: a task can change to another one before the window hears of it.
+    mods_profile: String,
     displayed_mods: Vec<Mod>,
     mod_list_filter: String,
     selected: Vec<Mod>,
@@ -285,8 +287,12 @@ pub struct App {
     show_about: bool,
     show_licenses: bool,
     dirty: RwLock<HashMap<String, Manifest>>,
-    /// The unapplied changes last written to each profile's unapplied.yml (SWMM 0.2.2, by fud).
-    saved_dirty: RefCell<HashMap<String, Manifest>>,
+    /// Each profile's list where it isn't applied yet (mod_state::unapplied_rows).
+    unapplied_rows: RefCell<HashMap<String, Vec<(usize, bool)>>>,
+    /// The unapplied changes last written to each profile's unapplied.yml (SWMM 0.2.2, by fud), and the folder
+    /// those profiles are in.
+    saved_dirty: RefCell<HashMap<String, Unapplied>>,
+    profiles_dir: PathBuf,
     options_mod: Option<(Mod, bool)>,
     temp_settings: Settings,
     toasts: egui_notify::Toasts,
@@ -297,6 +303,13 @@ pub struct App {
     changelog: Option<String>,
     crash: Option<Box<swmm_core::crash::CrashReport>>,
     saves: RefCell<Option<(f64, Vec<swmm_core::saves::Backup>)>>,
+}
+
+/// What every profile has waiting to be applied.
+fn load_unapplied(core: &Manager) -> HashMap<String, Unapplied> {
+    let settings = core.settings();
+    let dir = settings.profiles_dir();
+    settings.profiles().map(|p| (p.as_str().into(), swmm_core::mods::load_unapplied(&dir, p.as_str()))).collect()
 }
 
 impl App {
@@ -326,7 +339,12 @@ impl App {
             });
         }
         ui_state.window.restore(cc);
-        let mods: Vec<_> = core.mod_manager().all_mods().collect();
+        // Changes not applied yet survive switching profiles and restarting (SWMM 0.2.2, by fud).
+        let profiles_dir = core.settings().profiles_dir();
+        let unapplied = load_unapplied(&core);
+        let mods_profile = core.mod_manager().current_profile().to_string();
+        let rows = unapplied.get(mods_profile.as_str()).map(|u| u.mods.as_slice()).unwrap_or_default();
+        let mods = mod_state::with_unapplied_rows(rows, core.mod_manager().all_mods().collect());
         let mut temp = mods.iter().cloned().enumerate().collect::<Vec<_>>();
         temp.sort_by(ui_state.list_state.sort.orderer());
         let displayed_mods = if ui_state.list_state.descending {
@@ -355,15 +373,6 @@ impl App {
             });
         }
         let temp_settings = core.settings().clone();
-        // Changes not applied yet survive switching profiles and restarting (SWMM 0.2.2, by fud).
-        let unapplied: HashMap<String, Manifest> = {
-            let settings = core.settings();
-            let dir = settings.profiles_dir();
-            settings
-                .profiles()
-                .map(|p| (p.as_str().into(), swmm_core::mods::load_unapplied(&dir, p.as_str())))
-                .collect()
-        };
         Self {
             selected: mods.first().cloned().into_iter().collect(),
             drag_index: None,
@@ -376,6 +385,7 @@ impl App {
             displayed_mods,
             mod_list_filter: "".parse().unwrap(),
             mods,
+            mods_profile,
             temp_settings,
             crash: None,
             saves: RefCell::new(None),
@@ -405,8 +415,10 @@ impl App {
             show_about: false,
             show_licenses: false,
             busy: Cell::new(false),
-            dirty: RwLock::new(unapplied.clone()),
+            dirty: RwLock::new(unapplied.iter().map(|(p, u)| (p.clone(), u.files.clone())).collect()),
+            unapplied_rows: RefCell::new(unapplied.iter().map(|(p, u)| (p.clone(), u.mods.clone())).collect()),
             saved_dirty: RefCell::new(unapplied),
+            profiles_dir,
             options_mod: None,
             toasts: egui_notify::Toasts::new().with_anchor(egui_notify::Anchor::BottomRight),
             theme: ui_state.theme,
@@ -436,19 +448,61 @@ impl App {
 
     fn persist_dirty(&self) {
         let dirty = self.dirty.read();
+        let mut rows = self.unapplied_rows.borrow_mut();
+        {
+            let manager = self.core.mod_manager();
+            if manager.current_profile() == self.mods_profile {
+                // (with no files to change there is no Apply either: a switch kept then would never be true)
+                let list = match dirty.get(&self.mods_profile) {
+                    Some(files) if !files.is_empty() => {
+                        mod_state::unapplied_rows(&self.mods, &manager.all_mods().collect::<Vec<_>>())
+                    }
+                    _ => vec![],
+                };
+                rows.insert(self.mods_profile.clone(), list);
+            }
+        }
         let mut saved = self.saved_dirty.borrow_mut();
-        let dir = self.core.settings().profiles_dir();
-        for (profile, changes) in dirty.iter() {
-            if saved.get(profile) == Some(changes) {
+        let profiles: HashSet<&String> = dirty.keys().chain(rows.keys()).collect();
+        for profile in profiles {
+            let changes = Unapplied {
+                files: dirty.get(profile).cloned().unwrap_or_default(),
+                mods: rows.get(profile).cloned().unwrap_or_default(),
+            };
+            if saved.get(profile).unwrap_or(&Unapplied::default()) == &changes {
                 continue;
             }
-            match swmm_core::mods::save_unapplied(&dir, profile, changes) {
+            match swmm_core::mods::save_unapplied(&self.profiles_dir, profile, &changes) {
                 Ok(()) => {
-                    saved.insert(profile.clone(), changes.clone());
+                    saved.insert(profile.clone(), changes);
                 }
                 Err(e) => log::warn!("Couldn't save the unapplied changes of {profile}: {e:?}"),
             }
         }
+    }
+
+    /// Reads the current profile's mods again, with what isn't applied yet in the list.
+    fn reload_mods(&mut self) {
+        let manager = self.core.mod_manager();
+        self.mods_profile = manager.current_profile().to_string();
+        let rows = self.unapplied_rows.borrow();
+        let rows = rows.get(&self.mods_profile).map(Vec::as_slice).unwrap_or_default();
+        self.mods = mod_state::with_unapplied_rows(rows, manager.all_mods().collect());
+    }
+
+    /// After the settings were saved: the changes that aren't applied yet stay, unless the profiles are now others.
+    fn follow_settings(&mut self) {
+        let dir = self.core.settings().profiles_dir();
+        if dir != self.profiles_dir {
+            let unapplied = load_unapplied(&self.core);
+            *self.dirty.write() = unapplied.iter().map(|(p, u)| (p.clone(), u.files.clone())).collect();
+            *self.unapplied_rows.borrow_mut() = unapplied.iter().map(|(p, u)| (p.clone(), u.mods.clone())).collect();
+            *self.saved_dirty.borrow_mut() = unapplied;
+            self.profiles_dir = dir;
+        }
+        let unapplied = self.dirty().clone();
+        self.do_update(Message::ClearSelect);
+        self.do_update(Message::ResetMods(Some(unapplied)));
     }
 
     /// The current profile's unapplied changes; each profile keeps its own, never another's (SWMM 0.2.2, by fud).

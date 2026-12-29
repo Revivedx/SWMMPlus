@@ -942,22 +942,33 @@ fn meta_hash(path: &Path) -> Option<usize> {
     ModReader::open_peek(path, vec![]).ok().map(|r| Mod::from_reader(r).hash)
 }
 
+/// What was changed in a profile and isn't applied yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unapplied {
+    /// The files that change with it.
+    #[serde(flatten)]
+    pub files: Manifest,
+    /// The mods in their order and whether each is on; empty when that is as the profile has it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mods: Vec<(usize, bool)>,
+}
+
 /// The changes of a profile that weren't applied yet, kept in its folder (SWMM 0.2.2, by fud).
-pub fn load_unapplied(profiles_dir: &Path, profile: &str) -> Manifest {
+pub fn load_unapplied(profiles_dir: &Path, profile: &str) -> Unapplied {
     let path = profiles_dir.join(profile).join(UNAPPLIED_FILE);
     match fs::read_to_string(&path) {
         Ok(text) => serde_yaml::from_str(&text).unwrap_or_else(|e| {
             log::warn!("Couldn't read the unapplied changes of {profile}: {e}");
-            Manifest::default()
+            Unapplied::default()
         }),
-        Err(_) => Manifest::default(),
+        Err(_) => Unapplied::default(),
     }
 }
 
-pub fn save_unapplied(profiles_dir: &Path, profile: &str, changes: &Manifest) -> Result<()> {
+pub fn save_unapplied(profiles_dir: &Path, profile: &str, changes: &Unapplied) -> Result<()> {
     let dir = profiles_dir.join(profile);
     let path = dir.join(UNAPPLIED_FILE);
-    if changes.is_empty() {
+    if changes.files.is_empty() && changes.mods.is_empty() {
         if path.exists() {
             fs::remove_file(&path)?;
         }
@@ -1105,4 +1116,26 @@ fn iterate_while_a_mod_is_removed() {
     profiles.insert("Default".into(), profile);
     let profile = profiles.get("Default").expect("just added").map(|p| p);
     assert_eq!(Profile::iter(profile).count(), 0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_not_applied_yet_comes_back_from_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("Default")).unwrap();
+        let mut changes = Unapplied::default();
+        changes.files.content_files.insert("Actor/ActorInfo.product.sbyml".into());
+        changes.mods = vec![(usize::MAX, false), (7, true)];
+        save_unapplied(dir.path(), "Default", &changes).unwrap();
+        assert_eq!(load_unapplied(dir.path(), "Default"), changes);
+        save_unapplied(dir.path(), "Default", &Unapplied::default()).unwrap();
+        assert!(!dir.path().join("Default").join(UNAPPLIED_FILE).exists());
+        // (as 1.4.3 and older wrote it)
+        let older = serde_yaml::to_string(&changes.files).unwrap();
+        fs::write(dir.path().join("Default").join(UNAPPLIED_FILE), older).unwrap();
+        assert_eq!(load_unapplied(dir.path(), "Default"), Unapplied { files: changes.files, mods: vec![] });
+    }
 }

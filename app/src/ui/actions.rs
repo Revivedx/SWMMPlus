@@ -41,10 +41,14 @@ impl App {
                     self.busy.set(false);
                     self.game_status = frame::GameStatus::check(&self.core);
                     self.dirty_mut().clear();
-                    if let Some(dirty) = dirty {
-                        self.dirty_mut().extend(&dirty);
+                    match dirty {
+                        Some(dirty) => self.dirty_mut().extend(&dirty),
+                        None => {
+                            let profile = self.core.mod_manager().current_profile().to_string();
+                            self.unapplied_rows.borrow_mut().remove(&profile);
+                        }
                     }
-                    self.mods = self.core.mod_manager().all_mods().collect();
+                    self.reload_mods();
                     self.selected.retain(|m| self.mods.contains(m));
                     self.do_update(Message::RefreshModsDisplay);
                     self.do_update(Message::ReloadProfiles);
@@ -177,9 +181,10 @@ impl App {
                     )));
                 }
                 Message::ChangeProfile(profile) => {
+                    self.persist_dirty();
                     match self.core.change_profile(profile) {
                         Ok(()) => {
-                            self.mods = self.core.mod_manager().all_mods().collect();
+                            self.reload_mods();
                             self.do_update(Message::RefreshModsDisplay);
                             self.do_update(Message::ReloadProfiles);
                             let unapplied = self.dirty().clone();
@@ -244,6 +249,7 @@ impl App {
                                 "A profile named {profile} already exists"
                             )));
                         } else if !profile.is_empty() {
+                            self.persist_dirty();
                             match self.core.change_profile(&profile) {
                                 Ok(()) => self.do_update(Message::ResetMods(None)),
                                 Err(e) => self.do_update(Message::Error(e)),
@@ -259,6 +265,7 @@ impl App {
                         return;
                     }
                     self.dirty.write().remove(profile.as_str());
+                    self.unapplied_rows.borrow_mut().remove(profile.as_str());
                     self.saved_dirty.borrow_mut().remove(profile.as_str());
                     self.do_task(move |core| {
                         core.mod_manager().delete_profile(&profile)?;
@@ -281,6 +288,14 @@ impl App {
                                 dirty.insert(rename.as_str().into(), changes);
                             }
                             drop(dirty);
+                            let mut rows = self.unapplied_rows.borrow_mut();
+                            if let Some(list) = rows.remove(profile.as_str()) {
+                                rows.insert(rename.as_str().into(), list);
+                            }
+                            drop(rows);
+                            if self.mods_profile == profile.as_str() {
+                                self.mods_profile = rename.as_str().into();
+                            }
                             let mut saved = self.saved_dirty.borrow_mut();
                             if let Some(changes) = saved.remove(profile.as_str()) {
                                 saved.insert(rename.as_str().into(), changes);
@@ -316,6 +331,7 @@ impl App {
                     }
                 }
                 Message::ImportModpack(path) => {
+                    self.persist_dirty();
                     self.do_task(move |core| jobs::import_modpack(&core, &path));
                 }
                 Message::ExportModpack(profile) => {
@@ -687,6 +703,7 @@ impl App {
                     self.temp_settings = self.core.settings().clone();
                 }
                 Message::SaveSettings => {
+                    self.persist_dirty();
                     let mut needs_reset = false;
                     let old_storage = self.core.settings().storage_dir.clone();
                     if old_storage != self.temp_settings.storage_dir {
@@ -728,8 +745,7 @@ impl App {
                             if sw_paths_changed {
                                 self.do_update(Message::SwAutoDetect);
                             }
-                            self.do_update(Message::ClearSelect);
-                            self.do_update(Message::ResetMods(None));
+                            self.follow_settings();
                             if needs_reset {
                                 self.do_update(Message::ResetPending);
                             }
@@ -748,8 +764,7 @@ impl App {
                     if let Some(dump) = self.core.settings().dump() {
                         dump.clear_cache()
                     }
-                    self.do_update(Message::ClearSelect);
-                    self.do_update(Message::ResetMods(None));
+                    self.follow_settings();
                 }
                 Message::RequestOptions(mut mod_, update) => {
                     if !update {

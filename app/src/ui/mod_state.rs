@@ -48,6 +48,27 @@ pub fn keep_unapplied(rows: &[Mod], mut saved: Vec<Mod>) -> Vec<Mod> {
     mods
 }
 
+/// The list as it isn't applied yet: each mod and whether it is on, or nothing when the profile (`saved`) says the same.
+pub fn unapplied_rows(rows: &[Mod], saved: &[Mod]) -> Vec<(usize, bool)> {
+    let state = |mods: &[Mod]| mods.iter().map(|m| (m.hash(), m.enabled)).collect::<Vec<_>>();
+    let rows = state(rows);
+    if rows == state(saved) { vec![] } else { rows }
+}
+
+/// The profile's mods (`saved`) with the order and the switches of `unapplied_rows` back in place.
+pub fn with_unapplied_rows(rows: &[(usize, bool)], mut saved: Vec<Mod>) -> Vec<Mod> {
+    let mut mods = Vec::with_capacity(saved.len());
+    for (hash, enabled) in rows {
+        if let Some(found) = saved.iter().position(|m| m.hash() == *hash) {
+            let mut mod_ = saved.remove(found);
+            mod_.enabled = *enabled;
+            mods.push(mod_);
+        }
+    }
+    mods.append(&mut saved);
+    mods
+}
+
 /// Moves the selected mods' own rows, in the order they were selected in, to `dest`.
 pub fn move_rows(rows: &mut Vec<Mod>, selected: &[Mod], dest: usize) {
     let mut moved = Vec::with_capacity(selected.len());
@@ -116,6 +137,18 @@ mod tests {
         assert_eq!(shown(&keep_unapplied(&rows, by_name)), "A2- B1+ C1- D1+");
         let renamed = vec![mod_("A", "1", true), mod_("New", "1", false), mod_("C", "1", true)];
         assert_eq!(shown(&keep_unapplied(&rows, renamed)), "A1- New1+ C1-");
+    }
+
+    #[test]
+    fn a_list_not_applied_yet_comes_back_from_the_profile() {
+        let saved = vec![mod_("A", "1", true), mod_("B", "1", true), mod_("C", "1", true)];
+        assert!(unapplied_rows(&saved, &saved).is_empty());
+        let rows = unapplied_rows(&[mod_("C", "1", true), mod_("A", "1", false), mod_("B", "1", true)], &saved);
+        assert_eq!(shown(&with_unapplied_rows(&rows, saved.clone())), "C1+ A1- B1+");
+        // (one was removed and another added from somewhere else meanwhile)
+        let changed = vec![mod_("A", "1", true), mod_("C", "1", true), mod_("D", "1", true)];
+        assert_eq!(shown(&with_unapplied_rows(&rows, changed)), "C1+ A1- D1+");
+        assert_eq!(shown(&with_unapplied_rows(&[], saved)), "A1+ B1+ C1+");
     }
 
     #[test]
