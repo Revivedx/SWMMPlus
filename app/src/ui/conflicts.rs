@@ -26,9 +26,9 @@ pub struct ConflictCache {
 
 impl App {
     pub fn overlaps(&self) -> Arc<Vec<Overlap>> {
-        let mods: Vec<Mod> = self.core.mod_manager().all_mods().collect();
+        // (the window's own list: what is switched or moved shows here before it's applied)
         let mut hasher = FxHasher::default();
-        for mod_ in &mods {
+        for mod_ in &self.mods {
             mod_.hash().hash(&mut hasher);
             mod_.enabled.hash(&mut hasher);
             for option in &mod_.enabled_options {
@@ -38,7 +38,7 @@ impl App {
         let key = hasher.finish();
         let mut cache = self.conflicts.borrow_mut();
         if cache.key != Some(key) {
-            cache.overlaps = Arc::new(conflicts::overlaps(&mods));
+            cache.overlaps = Arc::new(conflicts::overlaps(&self.mods));
             cache.key = Some(key);
         }
         cache.overlaps.clone()

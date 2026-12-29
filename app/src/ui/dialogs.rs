@@ -32,11 +32,11 @@ impl ModDetailsEdit {
 pub struct MetaInputModal {
     meta:   Option<Meta>,
     path:   Option<PathBuf>,
-    sender: Sender<Message>,
+    sender: MessageSender,
 }
 
 impl MetaInputModal {
-    pub fn new(sender: Sender<Message>) -> Self {
+    pub fn new(sender: MessageSender) -> Self {
         Self {
             meta: None,
             path: None,

@@ -1200,7 +1200,7 @@ impl App {
         let on: Vec<usize> = self.mods.iter().filter(|m| m.enabled).map(|m| m.hash()).collect();
         if on != state.mods_seen {
             state.mods_seen = on;
-            state.conflicts = store::conflicts(&self.core);
+            state.conflicts = store::conflicts(&self.mods);
             state.in_game = self.mods.iter().any(|m| m.meta.name == store::MOD_NAME && m.enabled);
         }
 

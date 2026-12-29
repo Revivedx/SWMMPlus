@@ -836,7 +836,7 @@ impl BrowserState {
         }
     }
 
-    fn poll(&mut self, ctx: &egui::Context, sender: &Sender<Message>) {
+    fn poll(&mut self, ctx: &egui::Context, sender: &super::MessageSender) {
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 BrowseEvent::Page(request, result) if request == self.request => {

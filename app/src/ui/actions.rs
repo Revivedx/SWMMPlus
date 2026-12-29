@@ -9,12 +9,17 @@ impl App {
         ctx: &eframe::egui::Context,
         _frame: &mut eframe::Frame,
     ) {
-        if let Ok(msg) = self.channel.1.try_recv() {
+        // (all of them, with the ones they send in turn: one a frame would show each change frames late)
+        let mut any = false;
+        while let Ok(msg) = self.channel.1.try_recv() {
             self.handle_message(ctx, msg);
-            self.persist_dirty();
-        } else {
-            self.handle_drops(ctx);
+            any = true;
         }
+        if any {
+            mod_state::refresh_selected(&self.mods, &mut self.selected);
+            self.persist_dirty();
+        }
+        self.handle_drops(ctx);
     }
 
     fn handle_message(&mut self, ctx: &eframe::egui::Context, msg: Message) {
@@ -43,12 +48,7 @@ impl App {
                     self.selected.retain(|m| self.mods.contains(m));
                     self.do_update(Message::RefreshModsDisplay);
                     self.do_update(Message::ReloadProfiles);
-                    ctx.data_mut(|d| {
-                        d.remove::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(egui::Id::new(
-                            "md_cache",
-                        ))
-                    });
-                    mod_info::ROOTS.write().clear();
+                    forget_previews(ctx);
                 }
                 Message::RefreshModsDisplay => {
                     self.do_update(Message::ChangeSort(self.list_state.sort, self.list_state.descending));
@@ -158,11 +158,7 @@ impl App {
                     if self.selected.len() == self.mods.len() {
                         return;
                     }
-                    self.mods.retain(|m| !self.selected.contains(m));
-                    for (i, selected_mod) in self.selected.iter().enumerate() {
-                        self.mods
-                            .insert((dest_index + i).min(self.mods.len()), selected_mod.clone());
-                    }
+                    mod_state::move_rows(&mut self.mods, &self.selected, dest_index);
                     self.hover_index = None;
                     self.drag_index = None;
                     match self.selected.iter().try_for_each(|m| {
@@ -453,7 +449,7 @@ impl App {
                             mods.replace(tmp_mod_, mod_.hash())?;
                             log::info!("Updated {}", mod_.meta.name);
                             dirty.extend(&mod_.manifest().unwrap_or_default());
-                            Ok(Message::ResetMods(Some(dirty)))
+                            Ok(Message::UpdatedMod(dirty))
                         } else {
                             let mod_ = mods.add(&tmp_mod_.path, None).inspect_err(|_| {
                                 // A package SWMM+ made for this install isn't kept when the install fails.
@@ -499,30 +495,22 @@ impl App {
                 }
                 Message::ToggleMods(mods, enabled) => {
                     let mods = mods.as_ref().unwrap_or(&self.selected);
-                    let dirty = mods.iter().try_fold(
-                        Manifest::default(),
-                        |mut dirty, m| -> Result<Manifest> {
-                            let mod_ = unsafe {
-                                self.mods.iter_mut().find(|m2| m.eq(m2)).unwrap_unchecked()
-                            };
-                            mod_.enabled = enabled;
-                            dirty.extend(m.manifest()?.as_ref());
-                            Ok(dirty)
-                        },
-                    );
-                    match dirty {
-                        Ok(dirty) => {
-                            self.dirty_mut().extend(&dirty);
-                            self.do_update(Message::RefreshModsDisplay)
+                    let mut dirty = Manifest::default();
+                    for row in self.mods.iter_mut().filter(|row| mods.contains(row)) {
+                        row.enabled = enabled;
+                        match row.manifest() {
+                            Ok(manifest) => dirty.extend(&manifest),
+                            Err(e) => self.channel.0.send(Message::Error(e)).unwrap_or(()),
                         }
-                        Err(e) => self.do_update(Message::Error(e)),
-                    };
+                    }
+                    self.dirty_mut().extend(&dirty);
+                    self.do_update(Message::RefreshModsDisplay);
                 }
                 Message::AddMod(mod_) => {
                     if let Ok(manifest) = mod_.manifest() {
                         self.dirty_mut().extend(&manifest);
                     }
-                    self.mods = self.core.mod_manager().all_mods().collect();
+                    self.mods = mod_state::keep_unapplied(&self.mods, self.core.mod_manager().all_mods().collect());
                     self.do_update(Message::RefreshModsDisplay);
                     self.busy.set(false);
                     if let Some(path) = self.install_queue.pop_front() {
@@ -540,6 +528,14 @@ impl App {
                              full details.",
                         )));
                     }
+                }
+                Message::UpdatedMod(changes) => {
+                    self.busy.set(false);
+                    self.dirty_mut().extend(&changes);
+                    self.mods = mod_state::keep_unapplied(&self.mods, self.core.mod_manager().all_mods().collect());
+                    self.do_update(Message::RefreshModsDisplay);
+                    self.do_update(Message::ReloadProfiles);
+                    forget_previews(ctx);
                 }
                 Message::AddToProfile(profile) => {
                     let mut dirty = self.dirty.write();
@@ -762,23 +758,18 @@ impl App {
                     self.options_mod = Some((mod_, update));
                 }
                 Message::UpdateOptions(mod_) => {
-                    let opts = mod_.enabled_options.clone();
+                    let hash = mod_.hash();
+                    // (only the options: the rest of `mod_` is from when they were opened)
+                    let opts = mod_.enabled_options;
                     match self
                         .core
                         .mod_manager()
-                        .set_enabled_options(mod_.hash(), opts)
+                        .set_enabled_options(hash, opts.clone())
                     {
                         Ok(manifest) => {
                             self.dirty_mut().extend(&manifest);
-                            if let Some(old_mod) =
-                                self.mods.iter_mut().find(|m| m.hash() == mod_.hash())
-                            {
-                                *old_mod = mod_.clone();
-                            }
-                            if let Some(old_mod) =
-                                self.selected.iter_mut().find(|m| m.hash() == mod_.hash())
-                            {
-                                *old_mod = mod_;
+                            if let Some(row) = self.mods.iter_mut().find(|m| m.hash() == hash) {
+                                row.enabled_options = opts;
                             }
                             self.do_update(Message::RefreshModsDisplay);
                         }
@@ -880,4 +871,10 @@ impl App {
             }
         }
     }
+}
+
+/// A mod's pictures and description may be other ones now.
+fn forget_previews(ctx: &eframe::egui::Context) {
+    ctx.data_mut(|d| d.remove::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(egui::Id::new("md_cache")));
+    mod_info::ROOTS.write().clear();
 }

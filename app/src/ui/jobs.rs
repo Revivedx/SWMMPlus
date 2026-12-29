@@ -274,9 +274,7 @@ pub fn apply_changes(core: &Manager, mods: Vec<Mod>, dirty: Option<Manifest>) ->
     Ok(Message::ResetMods(None))
 }
 
-pub static UI_SENDER: std::sync::OnceLock<flume::Sender<Message>> = std::sync::OnceLock::new();
-/// To wake a window that is idle: it looks at its messages only when it draws.
-pub static UI_CONTEXT: std::sync::OnceLock<swmm_widgets::egui::Context> = std::sync::OnceLock::new();
+pub static UI_SENDER: std::sync::OnceLock<super::MessageSender> = std::sync::OnceLock::new();
 
 pub fn send_message(message: Message) {
     if let Some(sender) = UI_SENDER.get() {
@@ -472,9 +470,6 @@ fn forward_to_ui(message: Message) {
         }
         if let Some(sender) = sender {
             sender.send(message).unwrap_or(());
-        }
-        if let Some(ctx) = UI_CONTEXT.get() {
-            ctx.request_repaint();
         }
     });
 }

@@ -221,13 +221,12 @@ pub fn remove(core: &Manager) -> Result<Option<Manifest>> {
 }
 
 /// The mods that are on, come after the character in the list and change Link or his clothes: theirs show instead.
-pub fn conflicts(core: &Manager) -> Vec<String> {
+pub fn conflicts(mods: &[Mod]) -> Vec<String> {
     let ours = |f: &str| {
         let Some(n) = f.strip_prefix("Model/") else { return false };
         n.starts_with("Link.") || n.starts_with("Armor_")
     };
-    core.mod_manager()
-        .all_mods()
+    mods.iter()
         .skip_while(|m| m.meta.name != MOD_NAME)
         .skip(1)
         .filter(|m| m.enabled)

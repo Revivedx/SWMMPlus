@@ -14,6 +14,7 @@ mod menus;
 mod mod_info;
 mod mod_list;
 mod mod_options;
+mod mod_state;
 pub(crate) mod net;
 mod profiles;
 mod settings;
@@ -36,12 +37,13 @@ use eframe::{
     NativeOptions,
 };
 use egui_notify::Toast;
-use flume::{Receiver, Sender};
+use flume::Receiver;
 use fs_err as fs;
 use parking_lot::{
     MappedRwLockReadGuard, MappedRwLockWriteGuard, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard,
 };
 use mod_list::ModListState;
+use mod_state::MessageSender;
 use serde::{Deserialize, Serialize};
 use uk_content::util::HashMap;
 use swmm_i18n::*;
@@ -115,6 +117,8 @@ impl Sort {
 #[derive(Debug)]
 pub enum Message {
     AddMod(Mod),
+    /// A mod's new version is in the profile: what changes with it.
+    UpdatedMod(Manifest),
     AddToProfile(smartstring::alias::String),
     AddProfile,
     Apply,
@@ -245,7 +249,7 @@ impl Default for UiState {
 
 pub struct App {
     core: Arc<Manager>,
-    channel: (Sender<Message>, Receiver<Message>),
+    channel: (MessageSender, Receiver<Message>),
     mods: Vec<Mod>,
     displayed_mods: Vec<Mod>,
     mod_list_filter: String,
@@ -331,7 +335,7 @@ impl App {
             temp.into_iter().map(|(_, m)| m).collect()
         };
         let (send, recv) = flume::unbounded();
-        jobs::UI_CONTEXT.set(cc.egui_ctx.clone()).unwrap_or(());
+        let send = MessageSender::new(send, cc.egui_ctx.clone());
         jobs::UI_SENDER.set(send.clone()).unwrap_or(());
         if let Ok(from) = std::env::var(update::UPDATED_ENV) {
             let text = "Update_Done".localize().replace("{old}", &from).replace("{new}", env!("CARGO_PKG_VERSION"));
@@ -497,10 +501,9 @@ impl App {
             ctx.request_repaint_after(left);
         } else {
             self.nup_looked = None;
-            let (sender, settings, ctx) = (self.channel.0.clone(), self.core.settings().clone(), ctx.clone());
+            let (sender, settings) = (self.channel.0.clone(), self.core.settings().clone());
             thread::spawn(move || {
                 let _ = sender.send(Message::NupLooked(swmm_core::savage_wind::nup_there(&settings)));
-                ctx.request_repaint();
             });
         }
     }
