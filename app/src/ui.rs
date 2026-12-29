@@ -670,6 +670,16 @@ fn shutdown(core: &Manager) {
 
 const MIN_WINDOW: egui::Vec2 = egui::Vec2::new(900.0, 560.0);
 
+/// A notice's text in lines that fit the smallest window. egui-notify draws each line whole, however long it is, and
+/// what doesn't fit is cut off at the window's edge.
+fn notice_lines(ctx: &egui::Context, text: &str) -> String {
+    const WIDTH: f32 = 640.0;
+    let font = ctx.style().override_font_id.clone().unwrap_or_else(|| egui::FontId::proportional(16.0));
+    let galley = ctx.fonts(|f| f.layout(text.to_owned(), font, egui::Color32::WHITE, WIDTH));
+    let lines: Vec<_> = galley.rows.iter().map(|row| row.text().trim_end().to_owned()).collect();
+    lines.join("\n")
+}
+
 /// On a screen smaller than SWMM+'s smallest window (a Steam Deck, a scaled laptop) everything is zoomed out and the
 /// window moved and sized to fit it (SWMM 0.1.4, by fud).
 fn fit_small_screen(ctx: &egui::Context) {
@@ -738,4 +748,27 @@ pub fn main() -> Result<(), eframe::Error> {
         },
         Box::new(|cc| Ok(Box::new(App::new(cc, ui_state)))),
     )
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    #[test]
+    fn long_notices_are_broken_into_lines() {
+        let ctx = eframe::egui::Context::default();
+        let long = "The folder has no profile in it, so it may be an unfinished copy. ".repeat(8);
+        let path = format!("C:\\{}", "NoSpacesInThisName".repeat(20));
+        let text = format!("Short\n\n{long}\n{path}");
+        let _ = ctx.run(Default::default(), |ctx| {
+            let lines = super::notice_lines(ctx, &text);
+            assert!(lines.starts_with("Short\n\nThe folder"));
+            let font = ctx.style().override_font_id.clone().unwrap_or_else(|| eframe::egui::FontId::proportional(16.0));
+            let white = eframe::egui::Color32::WHITE;
+            let width = ctx.fonts(|f| f.layout(lines.clone(), font, white, f32::INFINITY)).rect.width();
+            assert!(width <= 641.0, "{width}");
+            let letters = |t: &str| t.split_whitespace().collect::<String>();
+            assert_eq!(letters(&lines), letters(&text));
+            assert_eq!(super::notice_lines(ctx, "Settings saved"), "Settings saved");
+        });
+    }
 }

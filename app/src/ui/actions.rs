@@ -335,7 +335,7 @@ impl App {
                 Message::ModpackImported(profile) => {
                     self.busy.set(false);
                     self.toasts.add({
-                        let mut toast = Toast::success(format!("{} {profile}", "SW_Modpack_Imported".localize()));
+                        let mut toast = Toast::success(notice_lines(ctx, &format!("{} {profile}", "SW_Modpack_Imported".localize())));
                         toast.set_duration(Some(Duration::new(3, 0)));
                         toast
                     });
@@ -565,7 +565,7 @@ impl App {
                             let vars = std::collections::HashMap::from(
                                 [("profile_name".to_string(), profile.to_string())]
                             );
-                            let mut toast = Toast::success(message.format(&vars).unwrap());
+                            let mut toast = Toast::success(notice_lines(ctx, &message.format(&vars).unwrap()));
                             toast.set_duration(Some(Duration::new(2, 0)));
                             toast
                         });
@@ -857,7 +857,7 @@ impl App {
                     *self.saves.borrow_mut() = None;
                     if let Some(note) = note {
                         self.toasts.add({
-                            let mut toast = Toast::success(note);
+                            let mut toast = Toast::success(notice_lines(ctx, &note));
                             toast.set_duration(Some(Duration::new(3, 0)));
                             toast
                         });
@@ -865,14 +865,14 @@ impl App {
                 }
                 Message::Notice(msg) => {
                     self.toasts.add({
-                        let mut toast = Toast::warning(msg);
+                        let mut toast = Toast::warning(notice_lines(ctx, &msg));
                         toast.set_duration(None).set_closable(true);
                         toast
                     });
                 }
                 Message::Toast(msg) => {
                     self.toasts.add({
-                        let mut toast = Toast::info(msg);
+                        let mut toast = Toast::info(notice_lines(ctx, &msg));
                         toast.set_duration(Some(Duration::new(2, 0)));
                         toast
                     });
