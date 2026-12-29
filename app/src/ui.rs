@@ -308,6 +308,8 @@ impl App {
         }
         swmm_widgets::load_fonts(&cc.egui_ctx);
         let core = Arc::new(Manager::init().unwrap());
+        // Before any text is made: the notices of the start came out in English.
+        LOCALIZATION.write().update_language(&core.settings().lang);
         frame::auto_configure_on_start(&core);
         ui_state.theme.set_theme(&cc.egui_ctx);
         #[cfg(windows)]
@@ -358,7 +360,6 @@ impl App {
                 .map(|p| (p.as_str().into(), swmm_core::mods::load_unapplied(&dir, p.as_str())))
                 .collect()
         };
-        LOCALIZATION.write().update_language(&temp_settings.lang);
         Self {
             selected: mods.first().cloned().into_iter().collect(),
             drag_index: None,
