@@ -200,6 +200,17 @@ fn curl_program() -> Option<std::path::PathBuf> {
     })
 }
 
+/// curl for `url`, by the proxy set in Windows when the environment names none: curl only reads the environment.
+fn curl_command(curl: &Path, url: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(curl);
+    if !has_proxy(url)
+        && let Some(proxy) = windows_proxy(url)
+    {
+        command.arg("--proxy").arg(proxy);
+    }
+    command
+}
+
 fn hide_window(command: &mut std::process::Command) {
     #[cfg(windows)]
     {
@@ -211,7 +222,7 @@ fn hide_window(command: &mut std::process::Command) {
 }
 
 fn curl_spawn(curl: &Path, url: &str, range: Option<(u64, u64)>, dest: &Path) -> std::io::Result<std::process::Child> {
-    let mut command = std::process::Command::new(curl);
+    let mut command = curl_command(curl, url);
     command.args([
         "--location",
         "--fail",
@@ -257,7 +268,7 @@ fn curl_error(child: std::process::Child) -> anyhow::Error {
 
 fn curl_probe(curl: &Path, url: &str) -> Option<Target> {
     let scratch = std::env::temp_dir().join(format!("swmm-probe-{}", std::process::id()));
-    let mut command = std::process::Command::new(curl);
+    let mut command = curl_command(curl, url);
     command
         .args([
             "--location",
@@ -480,9 +491,53 @@ fn has_proxy(url: &str) -> bool {
         .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
 }
 
+/// The proxy set in Windows (Settings > Network > Proxy) for `url`. Not one from a setup script.
+fn windows_proxy(url: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        let key = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+        let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(key).ok()?;
+        if key.get_value::<u32, _>("ProxyEnable").ok()? == 0 {
+            return None;
+        }
+        let exceptions: String = key.get_value("ProxyOverride").unwrap_or_default();
+        proxy_for(&key.get_value::<String, _>("ProxyServer").ok()?, &exceptions, url)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = url;
+        None
+    }
+}
+
+/// Windows writes one proxy for everything ("127.0.0.1:7890") or one for each protocol ("http=a:1;https=b:2;socks=c:3"),
+/// and the exceptions as "localhost;192.168.*;<local>", the last one for names without a dot.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn proxy_for(servers: &str, exceptions: &str, url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?;
+    let host = host.rsplit_once(':').filter(|(_, port)| !port.contains(']')).map_or(host, |(host, _)| host).to_lowercase();
+    let excepted = exceptions.split([';', ' ']).map(str::trim).filter(|e| !e.is_empty()).any(|e| {
+        let e = e.to_lowercase();
+        if e == "<local>" {
+            return !host.contains('.');
+        }
+        let e = e.rsplit_once("://").map_or(e.as_str(), |(_, e)| e);
+        glob::Pattern::new(e).is_ok_and(|e| e.matches(&host))
+    });
+    if excepted {
+        return None;
+    }
+    let servers: Vec<_> = servers.split([';', ' ']).map(str::trim).filter(|s| !s.is_empty()).collect();
+    let named = |name: &str| servers.iter().find_map(|s| s.split_once('=').filter(|(n, _)| n.eq_ignore_ascii_case(name)));
+    let all = servers.iter().find(|s| !s.contains('=')).map(|s| s.to_string());
+    all.or_else(|| named(scheme).map(|(_, s)| s.to_string()))
+        .or_else(|| named("socks").map(|(_, s)| if s.contains("://") { s.to_string() } else { format!("socks4a://{s}") }))
+}
+
 /// A small answer read with curl: its HTTP status and its body.
 fn curl_response(curl: &Path, url: &str) -> Result<(u16, Vec<u8>)> {
-    let mut command = std::process::Command::new(curl);
+    let mut command = curl_command(curl, url);
     command
         .args([
             "--location",
@@ -514,7 +569,7 @@ fn curl_response(curl: &Path, url: &str) -> Result<(u16, Vec<u8>)> {
 /// Behind a proxy it's read with curl, as the files are: the built-in downloader always goes direct, so an update's
 /// file arrived and its checksums didn't (#38 on SWMMPlus).
 pub fn response_with_status(url: &str) -> Result<(u16, Vec<u8>)> {
-    if has_proxy(url) {
+    if has_proxy(url) || windows_proxy(url).is_some() {
         match curl_program().context("There is no curl").and_then(|curl| curl_response(&curl, url)) {
             Ok(answer) => return Ok(answer),
             Err(e) => log::warn!("Couldn't read {url} through the proxy ({e:?}), trying without it"),
@@ -593,6 +648,22 @@ mod tests {
         // A name no server has, so only the proxy can answer.
         assert_eq!(super::response("http://swmm.invalid/SHA256SUMS.txt").unwrap(), b"abc  swmm.zip");
         assert!(super::response("http://swmm.invalid/gone").is_err());
+    }
+
+    #[test]
+    fn the_proxy_set_in_windows() {
+        let url = "https://api.github.com/repos";
+        let proxy = |servers: &str, exceptions: &str, url: &str| super::proxy_for(servers, exceptions, url);
+        assert_eq!(proxy("127.0.0.1:7890", "localhost;127.*;<local>", url).as_deref(), Some("127.0.0.1:7890"));
+        assert_eq!(proxy("http=a:1;https=b:2", "", url).as_deref(), Some("b:2"));
+        assert_eq!(proxy("http=a:1", "", url), None);
+        assert_eq!(proxy("socks=c:3", "", url).as_deref(), Some("socks4a://c:3"));
+        assert_eq!(proxy("a:1", "*.github.com", url), None);
+        assert_eq!(proxy("a:1", "https://api.github.com", url), None);
+        assert_eq!(proxy("a:1", "github.com", url).as_deref(), Some("a:1"));
+        assert_eq!(proxy("a:1", "127.*", "http://127.0.0.1:80/x"), None);
+        assert_eq!(proxy("a:1", "<local>", "http://nas/x"), None);
+        assert_eq!(proxy("", "", url), None);
     }
 
     #[test]
