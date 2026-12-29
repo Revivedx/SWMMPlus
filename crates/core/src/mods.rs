@@ -326,9 +326,35 @@ pub struct Manager {
     profiles: DashMap<String, Profile>,
     current_profile: String,
     settings: Weak<RwLock<Settings>>,
+    unreadable: Vec<UnreadableProfile>,
+    replaced: Option<String>,
+}
+
+/// A profile's folder without a profile in it that can be read. It's left as it is, for the player to look at.
+#[derive(Debug, Clone)]
+pub struct UnreadableProfile {
+    pub name: String,
+    pub path: PathBuf,
+    /// Its profile.yml is there and has errors. Without: there is none (a copy cut off halfway, #40 on SWMMPlus).
+    pub damaged: bool,
 }
 
 impl Manager {
+    /// The folders among the profiles that hold none SWMM+ can read, found at the start.
+    pub fn unreadable_profiles(&self) -> &[UnreadableProfile] {
+        &self.unreadable
+    }
+
+    /// The profile last used, when it can't be read and another is active instead.
+    pub fn replaced_profile(&self) -> Option<&str> {
+        self.replaced.as_deref()
+    }
+
+    /// Whether a profile that can't be read may have mods: which ones isn't known, so no package is deleted then.
+    pub fn has_damaged_profile(&self) -> bool {
+        self.unreadable.iter().any(|p| p.damaged && p.path.is_dir())
+    }
+
     #[inline(always)]
     pub fn path(&self) -> PathBuf {
         self.dir.join(self.current_profile.as_str())
@@ -358,9 +384,57 @@ impl Manager {
 
     pub fn add_profile(&self, name: String) -> Result<()> {
         let path = self.dir.join(name.as_str()).join("profile.yml");
-        let text = fs_err::read_to_string(&path).context("Couldn't read the copied profile")?;
-        let profile = serde_yaml::from_str(&text).context("The copied profile has errors")?;
+        let text = fs_err::read_to_string(&path).with_context(|| format!("Couldn't read the profile {name}"))?;
+        let profile = serde_yaml::from_str(&text).with_context(|| format!("The profile {name} has errors"))?;
         self.profiles.insert(name, profile);
+        Ok(())
+    }
+
+    /// Copies a profile under a new name. The copy is made in the temporary folder and moved among the profiles once
+    /// it's complete, so closing SWMM+ halfway leaves nothing there (#40 on SWMMPlus). Its merged files aren't
+    /// copied (20 GB with an HD texture pack): they're made again once the copy is used (ensure_merged). Neither
+    /// are the changes not applied yet, which that merge has too.
+    pub fn duplicate_profile(&self, name: &str, copy: &str) -> Result<()> {
+        if self.current_profile == name {
+            self.save()?;
+        }
+        let from = self.dir.join(name).join("profile.yml");
+        let text = fs::read_to_string(&from).with_context(|| format!("Couldn't read the profile {name}"))?;
+        serde_yaml::from_str::<Profile>(&text).with_context(|| format!("The profile {name} has errors"))?;
+        let to = self.dir.join(copy);
+        if to.exists() {
+            anyhow_ext::bail!("A profile named {copy} already exists");
+        }
+        let temp = util::new_temp_dir()?;
+        let staging = temp.join("profile");
+        let made = fs::create_dir(&staging)
+            .and_then(|_| fs::write(staging.join("profile.yml"), &text))
+            .and_then(|_| {
+                fs::rename(&staging, &to).or_else(|_| {
+                    // (the profiles are on another disk than the temporary folder)
+                    fs::create_dir(&to)?;
+                    fs::write(to.join("profile.yml"), &text)
+                })
+            });
+        util::remove_temp(&temp);
+        made.with_context(|| format!("Couldn't make the profile {copy}"))?;
+        self.add_profile(copy.into())?;
+        log::info!("Copied the profile {name} as {copy}");
+        Ok(())
+    }
+
+    /// Deletes a profile that isn't the current one. Its folder leaves the profiles at once and is emptied after:
+    /// closing SWMM+ halfway leaves no part of it there.
+    pub fn delete_profile(&self, name: &str) -> Result<()> {
+        let path = self.dir.join(name);
+        let temp = util::new_temp_dir()?;
+        if fs::rename(&path, temp.join("profile")).is_ok() {
+            util::remove_temp(&temp);
+        } else {
+            util::remove_temp(&temp);
+            util::remove_dir_all(path)?;
+        }
+        self.forget_profile(name);
         Ok(())
     }
 
@@ -407,7 +481,7 @@ impl Manager {
             return Ok(());
         }
         if !self.dir.join(name).join("profile.yml").is_file() {
-            anyhow_ext::bail!("The profile {name} doesn't exist");
+            anyhow_ext::bail!("The profile {name} doesn't exist: its folder has no profile.yml");
         }
         self.add_profile(name.into())
     }
@@ -464,35 +538,53 @@ impl Manager {
             .unwrap_or_else(|| "Default".into());
         log::info!("Current profile: {}", current_profile);
         let path = settings.read().profiles_dir();
-        let profiles = settings
-            .read()
-            .profiles()
-            .map(|profile| {
-                let profile_path = path.join(profile.as_str()).join("profile.yml");
-                fs::read_to_string(&profile_path)
-                    .with_context(|| format!(
-                        "Failed to read profile data from {}",
-                        profile_path.to_string_lossy()
-                    ))
-                    .and_then(|t|
-                        serde_yaml::from_str::<Profile>(&t)
-                            .with_context(|| format!(
-                                "Failed to parse profile data from {}",
-                                profile_path.to_string_lossy()
-                            ))
-                            .and_then(|mut p| {
-                                p.validate(&all_mods);
-                                Ok(p)
-                            })
-                    )
-                    .map(|v| (profile, v))
-            })
-            .collect::<Result<_>>()?;
+        let folders: Vec<String> = settings.read().profile_folders().collect();
+        let profiles = DashMap::new();
+        let mut unreadable = vec![];
+        for name in &folders {
+            let folder = path.join(name.as_str());
+            let profile_path = folder.join("profile.yml");
+            let read = fs::read_to_string(&profile_path)
+                .map_err(anyhow_ext::Error::from)
+                .and_then(|text| Ok(serde_yaml::from_str::<Profile>(&text)?));
+            match read {
+                Ok(mut profile) => {
+                    profile.validate(&all_mods);
+                    profiles.insert(name.clone(), profile);
+                }
+                // One folder without a good profile kept SWMM+ from opening at all (#40 on SWMMPlus).
+                Err(e) => {
+                    log::warn!("There is no profile SWMM+ can read in {}, leaving it as it is: {e:?}", folder.display());
+                    unreadable.push(UnreadableProfile { name: name.clone(), path: folder, damaged: profile_path.exists() });
+                }
+            }
+        }
+        // The profile last used is one of those: another one, or a new one with a name no folder has.
+        let mut current_profile = current_profile;
+        let mut replaced = None;
+        if !profiles.contains_key(current_profile.as_str())
+            && unreadable.iter().any(|p| p.name.eq_ignore_ascii_case(&current_profile))
+        {
+            let mut names: Vec<String> = profiles.iter().map(|p| p.key().clone()).collect();
+            names.sort_by_key(|n| (n != "Default", n.to_lowercase()));
+            let other = names.into_iter().next().unwrap_or_else(|| {
+                (2..).map(|k| String::from(format!("Default ({k})")))
+                    .find(|n| !folders.iter().any(|f| f.eq_ignore_ascii_case(n)))
+                    .unwrap_or_default()
+            });
+            log::warn!("The profile {current_profile} can't be read, using {other}");
+            if let Some(config) = settings.write().platform_config_mut() {
+                config.profile = other.clone();
+            }
+            replaced = Some(std::mem::replace(&mut current_profile, other));
+        }
         let self_ = Self {
             dir: path,
             profiles,
             current_profile: current_profile.clone(),
             settings: Arc::downgrade(settings),
+            unreadable,
+            replaced,
         };
         self_.create_profile_if(&current_profile)?;
         Ok(self_)
@@ -686,7 +778,7 @@ impl Manager {
 
     fn path_used_elsewhere(&self, path: &Path, except: &str) -> bool {
         let key = path_key(path);
-        self.profiles.iter().any(|p| {
+        self.has_damaged_profile() || self.profiles.iter().any(|p| {
             p.key().as_str() != except && p.value().mods().values().any(|m| path_key(&m.path) == key)
         })
     }
@@ -711,10 +803,11 @@ impl Manager {
         if let Some(mod_) = mod_ {
             let manifest = mod_.manifest()?;
 
-            if !self
-                .profiles
-                .iter()
-                .any(|p| p.value().mods().contains_key(&hash))
+            if !self.has_damaged_profile()
+                && !self
+                    .profiles
+                    .iter()
+                    .any(|p| p.value().mods().contains_key(&hash))
             {
                 if mod_.path.is_dir() {
                     util::remove_dir_all(&mod_.path)?;

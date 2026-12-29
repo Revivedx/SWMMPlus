@@ -449,6 +449,8 @@ mod tests {
     /// The same through a whole BNP: the main part's Tex2 in a pack or loose, the option's Tex1 loose or in a pack.
     #[test]
     fn a_bnps_option_looks_in_the_main_mods_files() {
+        // (the tests that set the temporary folder remove it when they end)
+        let _turn = crate::util::TEMP_ROOT_TURN.lock();
         use roead::{Endian, sarc::SarcWriter};
         let m = made(BC1, 256, 0x500, scene);
         let (tex1, tex2) = m.files(0, 0x500);

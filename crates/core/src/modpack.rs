@@ -143,7 +143,7 @@ pub fn read_index(path: &Path) -> Result<PackIndex> {
 pub fn free_profile_name(core: &Manager, wanted: &str) -> String {
     let wanted = wanted.trim();
     let wanted = if wanted.is_empty() { "Modpack" } else { wanted };
-    let taken: Vec<String> = core.settings().profiles().map(|p| p.to_string()).collect();
+    let taken: Vec<String> = core.settings().profile_folders().map(|p| p.to_string()).collect();
     let mut name = wanted.to_string();
     let mut k = 2;
     while taken.iter().any(|t| t.eq_ignore_ascii_case(&name)) {

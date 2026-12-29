@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use fs_err as fs;
 use smartstring::alias::String as SmartString;
 use swmm_core::mods::Profile as ProfileData;
+use swmm_i18n::string_ext::LocString;
 use uk_content::util::{HashMap, HashSet};
 
 #[derive(Debug, Default)]
@@ -59,4 +60,23 @@ impl ProfileManagerState {
             .flatten()
             .collect()
     }
+}
+
+/// What to tell the player about the profiles that can't be read: which, where, and which one is active instead.
+pub fn unreadable_notices(core: &swmm_core::core::Manager) -> Vec<String> {
+    let mods = core.mod_manager();
+    let mut texts: Vec<String> = mods
+        .unreadable_profiles()
+        .iter()
+        .map(|p| {
+            if p.damaged { "Profile_Damaged" } else { "Profile_Missing" }
+                .localize()
+                .replace("{name}", &p.name)
+                .replace("{path}", &p.path.display().to_string())
+        })
+        .collect();
+    if mods.replaced_profile().is_some() {
+        texts.push("Profile_Replaced".localize().replace("{name}", mods.current_profile()));
+    }
+    texts
 }

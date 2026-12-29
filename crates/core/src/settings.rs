@@ -475,8 +475,17 @@ impl Settings {
         )
     }
 
+    /// The profiles there are: the folders with a profile.yml. One without it is what a copy cut off halfway left
+    /// (#40 on SWMMPlus), and holds no profile.
     #[inline]
     pub fn profiles(&self) -> impl Iterator<Item = String> {
+        let dir = self.profiles_dir();
+        self.profile_folders().filter(move |name| dir.join(name.as_str()).join("profile.yml").is_file())
+    }
+
+    /// Every folder where the profiles are: the names a new profile can't have.
+    #[inline]
+    pub fn profile_folders(&self) -> impl Iterator<Item = String> {
         fs::read_dir(self.profiles_dir())
             .into_iter()
             .flat_map(|entries| {

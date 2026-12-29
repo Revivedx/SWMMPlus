@@ -62,7 +62,11 @@ pub fn remove_dir_all(dir: impl AsRef<std::path::Path>) -> anyhow_ext::Result<()
             }
         }
         #[cfg(not(windows))]
-        fs_err::remove_dir_all(dir)?;
+        fs_err::remove_dir_all(dir).or_else(|e| match e.kind() {
+            // (as on Windows above)
+            std::io::ErrorKind::NotFound => Ok(()),
+            _ => Err(e),
+        })?;
         Ok(())
     }
     inner(dir.as_ref())
@@ -408,9 +412,9 @@ pub fn extract_7z(file: &Path, folder: &Path) -> anyhow_ext::Result<()> {
     }
 }
 
-/// The tests that set the temp root take turns: there is one for the whole program.
+/// The tests that set the temp root or keep files in it take turns: there is one for the whole program.
 #[cfg(test)]
-static TEMP_ROOT_TURN: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+pub(crate) static TEMP_ROOT_TURN: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

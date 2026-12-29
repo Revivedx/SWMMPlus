@@ -335,6 +335,9 @@ impl App {
             let text = "Update_Done".localize().replace("{old}", &from).replace("{new}", env!("CARGO_PKG_VERSION"));
             send.send(Message::Toast(text)).ok();
         }
+        for text in profiles::unreadable_notices(&core) {
+            send.send(Message::Notice(text)).ok();
+        }
         if core.settings().savage_wind.check_updates {
             let sender = send.clone();
             thread::spawn(move || match update::check() {

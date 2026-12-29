@@ -531,7 +531,25 @@ impl Manager {
         Ok(())
     }
 
+    /// Merges what `manifest` names, or everything without one. Also everything when the merged folder isn't known to
+    /// be whole: a copied profile has none (duplicate_profile), and a merge cut off halfway leaves part of one.
     pub fn apply(&self, manifest: Option<Manifest>) -> Result<()> {
+        let whole = {
+            let settings = self.settings.upgrade().context("YIKES, the settings manager is gone")?;
+            let settings = settings.read();
+            Self::merge_state_path(&settings).is_file()
+        };
+        if manifest.is_none() || whole {
+            return self.merge(manifest);
+        }
+        self.merge(None)?;
+        if let Err(e) = self.reset_pending() {
+            log::warn!("Couldn't compare the profile with the deployed files: {e:?}");
+        }
+        self.save()
+    }
+
+    fn merge(&self, manifest: Option<Manifest>) -> Result<()> {
         let mod_manager = self
             .mod_manager
             .upgrade()
@@ -551,7 +569,6 @@ impl Manager {
             .context("No dump available for current platform")?;
         let endian = settings.current_mode.into();
         let out_dir = settings.merged_dir();
-        let had_state = Self::merge_state_path(&settings).is_file();
         let full_remerge = manifest.is_none();
         if full_remerge && mod_manager.read().mods().next().is_none() {
             log::info!("No mods are enabled, clearing the merged folder");
@@ -686,10 +703,7 @@ impl Manager {
             &dump,
             game_romfs.as_ref(),
         )?;
-        // A partial merge keeps the folder current only if it was before.
-        if full_remerge || had_state {
-            self.write_merge_state(&settings)?;
-        }
+        self.write_merge_state(&settings)?;
         self.save()?;
         log::info!("All changes applied successfully");
         Ok(())

@@ -241,7 +241,7 @@ impl App {
                         let exists = self
                             .core
                             .settings()
-                            .profiles()
+                            .profile_folders()
                             .any(|p| p.as_str().eq_ignore_ascii_case(&profile));
                         if exists {
                             self.do_update(Message::Error(anyhow_ext::anyhow!(
@@ -265,25 +265,14 @@ impl App {
                     self.dirty.write().remove(profile.as_str());
                     self.saved_dirty.borrow_mut().remove(profile.as_str());
                     self.do_task(move |core| {
-                        let path = core.settings().profiles_dir().join(profile.as_str());
-                        swmm_core::util::remove_dir_all(path)?;
-                        core.mod_manager().forget_profile(&profile);
+                        core.mod_manager().delete_profile(&profile)?;
                         Ok(Message::CleanProfile(profile))
                     })
                 }
                 Message::DuplicateProfile(profile) => {
                     self.do_task(move |core| {
-                        let profiles_dir = core.settings().profiles_dir();
-                        let new_profile =
-                            swmm_core::modpack::free_profile_name(&core, &format!("{profile} copy"));
-                        if core.mod_manager().current_profile() == profile {
-                            core.mod_manager().save()?;
-                        }
-                        swmm_core::util::copy_dir(
-                            profiles_dir.join(&profile),
-                            profiles_dir.join(&new_profile),
-                        )?;
-                        core.mod_manager().add_profile(new_profile.into())?;
+                        let copy = swmm_core::modpack::free_profile_name(&core, &format!("{profile} copy"));
+                        core.mod_manager().duplicate_profile(&profile, &copy)?;
                         Ok(Message::ReloadProfiles)
                     });
                 }
@@ -315,8 +304,9 @@ impl App {
                         .unwrap_or_default();
                     state.reload(&self.core);
                     let assigned = state.all_assigned_mod_hashes();
+                    let keep_all = self.core.mod_manager().has_damaged_profile();
                     mods.iter()
-                        .filter(|(h, _)| !assigned.contains(h))
+                        .filter(|(h, _)| !keep_all && !assigned.contains(h))
                         .for_each(|(_, p)| fs::remove_file(p).unwrap_or_default());
                     self.busy.set(false);
                 }

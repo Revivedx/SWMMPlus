@@ -260,7 +260,9 @@ impl Runner {
         // Another profile is loaded from its folder, or made when it doesn't exist yet.
         let other_profile = profile.filter(|p| p.as_str() != mods.current_profile());
         if let Some(p) = other_profile {
-            mods.ensure_profile(p).unwrap_or(());
+            if self.core.settings().profiles_dir().join(p.as_str()).is_dir() {
+                mods.ensure_profile(p)?;
+            }
         }
         let mut mod_ = mods.add(&path, profile)?;
         mods.set_enabled(mod_.as_map_id(), true, profile)?;
