@@ -1047,6 +1047,7 @@ pub fn deployed_rstb_estimates(
     // (as many at once as there is memory for: a texture of an HD pack can be 150 MB, SWMMPlus#39)
     let room = Room::default();
     let found = parking_lot::Mutex::new(Deployed::default());
+    log::trace!("PROGRESSMeasuring the files for the ResourceSizeTable");
     rayon::in_place_scope(|scope| {
         for (root, prefix, rel) in read {
             let path = root.join(rel);
@@ -1068,6 +1069,7 @@ pub fn deployed_rstb_estimates(
             });
         }
     });
+    log::trace!("CLEARPROGRESS");
     let read = found.into_inner();
     all.sizes = read.sizes;
     all.kept.extend(read.kept);

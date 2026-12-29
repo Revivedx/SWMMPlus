@@ -615,6 +615,7 @@ impl Manager {
         } else {
             log::info!("Manifest not provided, remerging all mods");
             for m in mod_manager.read().mods().filter(|m| m.path.is_file() && !crate::slim::is_slim(&m.path)) {
+                log::trace!("PROGRESSLooking for unchanged game files in {}", m.meta.name);
                 match crate::slim::slim_mod(&m.path, &dump) {
                     Ok(s) if s.total() > 0 => log::info!(
                         "Removed what {} copies unchanged from the game: {} files, {} layout files, {} textures",

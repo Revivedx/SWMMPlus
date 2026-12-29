@@ -690,11 +690,10 @@ impl ModUnpacker {
             let percent = (progress as f64 / total_files as f64) * 100.0;
             let fract = percent.fract();
             if fract <= 0.1 || fract >= 0.95 || percent == 100.0 {
-                log::trace!(
-                    "PROGRESSBuilding {} files: {}%",
-                    total_files,
-                    percent as usize
-                );
+                // (which mod it is at, by the last one in the load order that has the file)
+                let files = |m: &ModReader| if aoc { m.manifest.aoc_files.contains(file) } else { m.manifest.content_files.contains(file) };
+                let name = self.mods.iter().rev().find(|m| files(m)).map(|m| m.meta.name.as_str()).unwrap_or_default();
+                log::trace!("PROGRESSBuilding {total_files} files: {}% ({name})", percent as usize);
             }
             Ok(())
         };

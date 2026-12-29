@@ -204,7 +204,8 @@ pub fn restore_merged(
     let room = Room::default();
     let mut done: Vec<Restored> = packs.iter().map(|_| Restored::default()).collect();
     rayon::in_place_scope(|scope| {
-        for ((path, file, dlc), out) in packs.iter().zip(done.iter_mut()) {
+        for (i, ((path, file, dlc), out)) in packs.iter().zip(done.iter_mut()).enumerate() {
+            log::trace!("PROGRESSComparing packs with the game's: {} of {}", i + 1, packs.len());
             let rel = file.strip_prefix("Aoc/0010/").unwrap_or(file);
             let game_dir = if *dlc {
                 game.all_aoc.iter().rev().find(|a| a.is_file(rel))
@@ -221,6 +222,7 @@ pub fn restore_merged(
             });
         }
     });
+    log::trace!("CLEARPROGRESS");
     let mut out = Restored::default();
     done.into_iter().for_each(|r| out.add(r));
     log::info!(

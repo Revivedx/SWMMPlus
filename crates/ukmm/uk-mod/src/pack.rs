@@ -409,9 +409,10 @@ impl ModPacker {
                     let fract = percent.fract();
                     if fract <= 0.1 || fract >= 0.95 {
                         log::trace!(
-                            "PROGRESSBuilding {} files: {}%",
+                            "PROGRESSPacking {} files: {}% ({})",
                             total_files,
-                            percent as usize
+                            percent as usize,
+                            self.meta.name
                         );
                     }
                 });
