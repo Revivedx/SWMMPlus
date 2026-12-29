@@ -1027,7 +1027,7 @@ pub fn deployed_rstb_estimates(
     wanted: &std::collections::HashSet<String>,
     rebuilt: &std::collections::HashSet<String>,
 ) -> Deployed {
-    use rayon::prelude::*;
+    use uk_mod::room::{Room, unpacked_size};
     let mut files = Vec::new();
     for (root, prefix) in roots {
         let mut found = Vec::new();
@@ -1040,27 +1040,35 @@ pub fn deployed_rstb_estimates(
         all.kept.insert(crc32(format!("{prefix}{name}").as_bytes()));
         all.kept.insert(crc32(name.as_bytes()));
     }
-    let read = files
-        .par_iter()
-        .filter(|(_, prefix, rel)| {
-            let name = format!("{prefix}{}", rstb_name(rel));
-            wanted.contains(&name) || matches!(rstb_kind(rel), "pack" | "bactorpack" | "beventpack" | "sarc" | "bmodelsh" | "blarc" | "bfarc" | "genvb" | "bgenv" | "stera" | "stats" | "ssarc")
-        })
-        .fold(Deployed::default, |mut out, (root, prefix, rel)| {
-            if let Ok(data) = std::fs::read(root.join(rel)) {
-                let again = rebuilt.contains(&format!("{prefix}{rel}"));
-                estimate_into(&rstb_name(rel), &data, prefix, wanted, again, &mut out);
-            }
-            out
-        })
-        .reduce(Deployed::default, |mut a, b| {
-            for (k, v) in b.sizes {
-                let slot = a.sizes.entry(k).or_insert(0);
-                *slot = (*slot).max(v);
-            }
-            a.kept.extend(b.kept);
-            a
-        });
+    let read = files.iter().filter(|(_, prefix, rel)| {
+        let name = format!("{prefix}{}", rstb_name(rel));
+        wanted.contains(&name) || matches!(rstb_kind(rel), "pack" | "bactorpack" | "beventpack" | "sarc" | "bmodelsh" | "blarc" | "bfarc" | "genvb" | "bgenv" | "stera" | "stats" | "ssarc")
+    });
+    // (as many at once as there is memory for: a texture of an HD pack can be 150 MB, SWMMPlus#39)
+    let room = Room::default();
+    let found = parking_lot::Mutex::new(Deployed::default());
+    rayon::in_place_scope(|scope| {
+        for (root, prefix, rel) in read {
+            let path = root.join(rel);
+            let held = room.take(unpacked_size(&path));
+            let found = &found;
+            scope.spawn(move |_| {
+                let _held = held;
+                let mut out = Deployed::default();
+                if let Ok(data) = std::fs::read(&path) {
+                    let again = rebuilt.contains(&format!("{prefix}{rel}"));
+                    estimate_into(&rstb_name(rel), &data, prefix, wanted, again, &mut out);
+                }
+                let mut found = found.lock();
+                for (k, v) in out.sizes {
+                    let slot = found.sizes.entry(k).or_insert(0);
+                    *slot = (*slot).max(v);
+                }
+                found.kept.extend(out.kept);
+            });
+        }
+    });
+    let read = found.into_inner();
     all.sizes = read.sizes;
     all.kept.extend(read.kept);
     all

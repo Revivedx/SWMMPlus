@@ -279,6 +279,23 @@ mod tests {
     }
 
     #[test]
+    fn more_at_once_only_with_memory_to_spare() {
+        use uk_mod::room::{fits, free_memory};
+        const MB: u64 = 1 << 20;
+        // As ever with little memory, and not even asked for what always fits.
+        assert!(fits(256 * MB, || unreachable!()));
+        assert!(!fits(257 * MB, || 0));
+        assert!(!fits(300 * MB, || 2900 * MB));
+        assert!(fits(300 * MB, || 2948 * MB));
+        assert!(!fits(1024 * MB, || 5119 * MB));
+        assert!(fits(1024 * MB, || 5120 * MB));
+        // Never more, however much there is.
+        assert!(!fits(1025 * MB, || u64::MAX));
+        #[cfg(any(windows, target_os = "linux"))]
+        assert!(free_memory() > 0);
+    }
+
+    #[test]
     fn restore_keeps_only_the_mod_changes() {
         let text = b"0123456789abcdef0123456789abcdef0123456789abcdef".to_vec();
         let packed = compress(&text);
