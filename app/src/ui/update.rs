@@ -2,7 +2,7 @@
 //!
 //! At start (Settings > Check for updates, on by default) the latest release is read from GitHub. When it is newer
 //! than this build, the player is asked; on yes the release's file for this system is downloaded, checked against the
-//! release's SHA256SUMS.txt, and installed:
+//! SHA-256 GitHub gives for it (or the release's SHA256SUMS.txt), and installed:
 //! - Windows, installed with the .msi (or from a folder the player can't write to): the new .msi runs, and SWMM+ opens
 //!   again when it is done.
 //! - Windows portable (.zip): the running swmm.exe is renamed to swmm.exe.old (removed at the next start), the new one
@@ -35,7 +35,16 @@ pub struct Release {
     pub notes: String,
     asset: String,
     asset_url: String,
-    sums_url: String,
+    sum: Sum,
+}
+
+/// Where the SHA-256 of a release's file comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Sum {
+    /// GitHub's answer about the release has it.
+    Known(String),
+    /// It doesn't: the address of SHA256SUMS.txt.
+    Listed(String),
 }
 
 fn newer(latest: &str, current: &str) -> bool {
@@ -107,16 +116,7 @@ pub fn check() -> Result<Option<Release>> {
         log::info!("SWMM+ {version} is out, with no file for this system to update from");
         return Ok(None);
     };
-    let url_of = |name: &str| {
-        json["assets"].as_array().and_then(|assets| {
-            assets
-                .iter()
-                .find(|a| a["name"].as_str() == Some(name))
-                .and_then(|a| a["browser_download_url"].as_str())
-                .map(str::to_string)
-        })
-    };
-    let (Some(asset_url), Some(sums_url)) = (url_of(asset), url_of("SHA256SUMS.txt")) else {
+    let Some((asset_url, sum)) = asset_source(&json, asset) else {
         log::info!("SWMM+ {version} is out, but its release doesn't have {asset} and its checksums yet");
         return Ok(None);
     };
@@ -126,8 +126,22 @@ pub fn check() -> Result<Option<Release>> {
         notes: json["body"].as_str().unwrap_or_default().to_string(),
         asset: asset.to_string(),
         asset_url,
-        sums_url,
+        sum,
     }))
+}
+
+/// Where to download `asset` from and where its SHA-256 is, in GitHub's answer about a release.
+fn asset_source(release: &serde_json::Value, asset: &str) -> Option<(String, Sum)> {
+    let find = |name: &str| release["assets"].as_array()?.iter().find(|a| a["name"].as_str() == Some(name));
+    let url = |a: &serde_json::Value| a["browser_download_url"].as_str().map(str::to_string);
+    let file = find(asset)?;
+    let digest = file["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|d| Sum::Known(d.to_ascii_lowercase()));
+    let sum = digest.or_else(|| find("SHA256SUMS.txt").and_then(url).map(Sum::Listed))?;
+    Some((url(file)?, sum))
 }
 
 fn sha256(path: &Path) -> Result<String> {
@@ -170,16 +184,30 @@ pub fn install(release: &Release, done: &AtomicU64, total: &AtomicU64, restart: 
     let exe = current_exe()?;
     let kind = kind(&exe);
     let dir = std::env::temp_dir().join(format!("swmm-update-{}", release.version));
-    std::fs::remove_dir_all(&dir).ok();
-    fs::create_dir_all(&dir)?;
     let file = dir.join(&release.asset);
-    log::info!("Downloading SWMM+ {} ({})", release.version, release.asset);
-    super::net::download_file(&release.asset_url, &file, done, total)
-        .with_context(|| format!("Couldn't download {}", release.asset))?;
-    let sums = String::from_utf8_lossy(&super::net::response(&release.sums_url)?).into_owned();
-    let expected = listed_sum(&sums, &release.asset)
-        .with_context(|| format!("SHA256SUMS.txt doesn't list {}", release.asset))?;
-    let actual = sha256(&file)?;
+    let expected = match &release.sum {
+        Sum::Known(sum) => sum.clone(),
+        Sum::Listed(url) => {
+            let sums = super::net::response(url).context("Couldn't download SHA256SUMS.txt")?;
+            listed_sum(&String::from_utf8_lossy(&sums), &release.asset)
+                .with_context(|| format!("SHA256SUMS.txt doesn't list {}", release.asset))?
+        }
+    };
+    // What an update that failed later on had downloaded is used again.
+    let actual = match sha256(&file) {
+        Ok(sum) if sum == expected => {
+            log::info!("{} is downloaded already", release.asset);
+            sum
+        }
+        _ => {
+            std::fs::remove_dir_all(&dir).ok();
+            fs::create_dir_all(&dir)?;
+            log::info!("Downloading SWMM+ {} ({})", release.version, release.asset);
+            super::net::download_file(&release.asset_url, &file, done, total)
+                .with_context(|| format!("Couldn't download {}", release.asset))?;
+            sha256(&file)?
+        }
+    };
     if actual != expected {
         anyhow::bail!(
             "The download of {} is damaged (SHA-256 {actual}, the release lists {expected}). Nothing was changed; try \
@@ -310,6 +338,23 @@ mod tests {
         assert!(!newer("1.0.4", "1.0.4"));
         assert!(!newer("1.0.3", "1.0.4"));
         assert!(!newer("", "1.0.4"));
+    }
+
+    #[test]
+    fn the_sum_comes_with_the_release() {
+        let sum = "AB".repeat(32);
+        let release = |digest: &str| {
+            serde_json::json!({"assets": [
+                {"name": "swmm.zip", "browser_download_url": "zip", "digest": digest},
+                {"name": "SHA256SUMS.txt", "browser_download_url": "sums"},
+            ]})
+        };
+        let known = Some(("zip".to_string(), Sum::Known(sum.to_ascii_lowercase())));
+        assert_eq!(asset_source(&release(&format!("sha256:{sum}")), "swmm.zip"), known);
+        for other in ["", "sha512:abcd", "sha256:abcd"] {
+            assert_eq!(asset_source(&release(other), "swmm.zip"), Some(("zip".into(), Sum::Listed("sums".into()))));
+        }
+        assert_eq!(asset_source(&release(""), "swmm.msi"), None);
     }
 
     #[test]

@@ -471,7 +471,55 @@ pub fn download_file(url: &str, dest: &Path, done: &AtomicU64, total: &AtomicU64
     download_single(&target.url, dest, done)
 }
 
+/// Whether the environment names a proxy for `url`: what curl follows, and the built-in downloader doesn't know.
+fn has_proxy(url: &str) -> bool {
+    let own = if url.starts_with("https:") { "https_proxy" } else { "http_proxy" };
+    [own, "all_proxy"]
+        .iter()
+        .flat_map(|name| [name.to_string(), name.to_uppercase()])
+        .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+}
+
+/// A small answer read with curl: its HTTP status and its body.
+fn curl_response(curl: &Path, url: &str) -> Result<(u16, Vec<u8>)> {
+    let mut command = std::process::Command::new(curl);
+    command
+        .args([
+            "--location",
+            "--silent",
+            "--show-error",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "60",
+            "--user-agent",
+            USER_AGENT,
+            "--write-out",
+            "%{http_code}",
+        ])
+        .arg(url)
+        .stdin(std::process::Stdio::null());
+    hide_window(&mut command);
+    let output = command.output().context("Couldn't run curl")?;
+    if !output.status.success() {
+        anyhow::bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
+    }
+    // (the status is the last three bytes, after the body)
+    let mut body = output.stdout;
+    let code = body.split_off(body.len().saturating_sub(3));
+    let code = std::str::from_utf8(&code)?.parse().context("curl gave no HTTP status")?;
+    Ok((code, body))
+}
+
+/// Behind a proxy it's read with curl, as the files are: the built-in downloader always goes direct, so an update's
+/// file arrived and its checksums didn't (#38 on SWMMPlus).
 pub fn response_with_status(url: &str) -> Result<(u16, Vec<u8>)> {
+    if has_proxy(url) {
+        match curl_program().context("There is no curl").and_then(|curl| curl_response(&curl, url)) {
+            Ok(answer) => return Ok(answer),
+            Err(e) => log::warn!("Couldn't read {url} through the proxy ({e:?}), trying without it"),
+        }
+    }
     let mut current = url.to_string();
     for _ in 0..8 {
         let uri = http_req::uri::Uri::try_from(current.as_str())?;
@@ -498,25 +546,11 @@ pub fn response_with_status(url: &str) -> Result<(u16, Vec<u8>)> {
 }
 
 pub fn response(url: &str) -> Result<Vec<u8>> {
-    let url = url.try_into()?;
-    let mut buf = Vec::new();
-    http_req::request::Request::new(&url)
-        .header("User-Agent", USER_AGENT)
-        .method(http_req::request::Method::GET)
-        .send(&mut buf)
-        .context("HTTP request file")
-        .and_then(|res| {
-            if let Some(url) = res
-                .status_code()
-                .is_redirect()
-                .then(|| res.headers().get("Location"))
-                .flatten()
-            {
-                response(url)
-            } else {
-                Ok(buf)
-            }
-        })
+    let (status, body) = response_with_status(url)?;
+    if !(200..300).contains(&status) {
+        anyhow::bail!("The server answered with HTTP {status}");
+    }
+    Ok(body)
 }
 
 pub struct SmartStringWrapper<'a>(pub &'a mut smartstring::alias::String);
@@ -544,5 +578,48 @@ impl swmm_widgets::egui::TextBuffer for SmartStringWrapper<'_> {
         let start = self.byte_index_from_char_index(char_range.start);
         let end = self.byte_index_from_char_index(char_range.end);
         self.0.drain(start..end);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+
+    /// What small_answers_go_through_the_proxy runs in a program of its own, with the proxy in its environment.
+    #[test]
+    #[ignore = "needs the proxy of small_answers_go_through_the_proxy"]
+    fn behind_the_proxy() {
+        // A name no server has, so only the proxy can answer.
+        assert_eq!(super::response("http://swmm.invalid/SHA256SUMS.txt").unwrap(), b"abc  swmm.zip");
+        assert!(super::response("http://swmm.invalid/gone").is_err());
+    }
+
+    #[test]
+    fn small_answers_go_through_the_proxy() {
+        if super::curl_program().is_none() {
+            return;
+        }
+        let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", proxy.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for (status, body) in [("200 OK", "abc  swmm.zip"), ("404 Not Found", "none")] {
+                let (mut stream, _) = proxy.accept().unwrap();
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+                let asked = lines.next().unwrap();
+                lines.take_while(|l| !l.is_empty()).for_each(drop);
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                    .unwrap();
+                assert!(asked.starts_with("GET http://swmm.invalid/"), "{asked}");
+            }
+        });
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "ui::net::tests::behind_the_proxy", "--ignored"])
+            .env("http_proxy", address)
+            .env_remove("no_proxy")
+            .env_remove("NO_PROXY")
+            .status()
+            .unwrap();
+        assert!(status.success());
     }
 }
