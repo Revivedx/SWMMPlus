@@ -529,6 +529,13 @@ mod tests {
     };
 
     #[test]
+    fn the_tests_have_folders_of_their_own() {
+        for path in [Settings::path(), Settings::config_dir(), &swmm_core::settings::default_storage()] {
+            assert!(path.starts_with(swmm_core::places::test_folder()), "{}", path.display());
+        }
+    }
+
+    #[test]
     fn a_mod_is_handed_over_only_to_an_open_window() {
         let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let interface = ssilide::Interface::new(port);

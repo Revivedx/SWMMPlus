@@ -17,7 +17,9 @@ impl std::panic::RefUnwindSafe for Manager {}
 impl Manager {
     pub fn init() -> Result<Self> {
         let manager = Self::with_settings(Settings::load())?;
-        std::thread::spawn(crate::util::remove_old_system_temp);
+        if !crate::places::in_tests() {
+            std::thread::spawn(crate::util::remove_old_system_temp);
+        }
         Ok(manager)
     }
 

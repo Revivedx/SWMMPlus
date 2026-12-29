@@ -115,7 +115,7 @@ pub fn launch_options(options: &str, var: &str, value: Option<&Path>) -> String 
 }
 
 fn steam_roots() -> Vec<PathBuf> {
-    let Some(home) = dirs2::home_dir() else { return Vec::new() };
+    let Some(home) = crate::places::home_dir() else { return Vec::new() };
     let mut roots: Vec<PathBuf> = Vec::new();
     for candidate in [
         home.join(".steam/steam"),

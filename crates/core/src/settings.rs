@@ -238,7 +238,7 @@ fn flatten_switch_folder(storage: &Path) {
 
 fn migrate_legacy_folders() {
     let legacy = "SavageWindModManager";
-    let (Some(config), Some(local)) = (dirs2::config_dir(), dirs2::data_local_dir()) else {
+    let (Some(config), Some(local)) = (crate::places::config_dir(), crate::places::data_local_dir()) else {
         return;
     };
     let old_config = config.join(legacy);
@@ -274,7 +274,7 @@ pub fn default_storage() -> PathBuf {
     if is_portable() {
         std::env::current_exe().unwrap().with_file_name("data")
     } else {
-        dirs2::data_local_dir().unwrap().join("SWMM")
+        crate::places::data_local_dir().unwrap().join("SWMM")
     }
 }
 
@@ -362,7 +362,7 @@ impl Settings {
                     .join("config")
             } else {
                 migrate_legacy_folders();
-                dirs2::config_dir().unwrap().join("SWMM")
+                crate::places::config_dir().unwrap().join("SWMM")
             }
         });
         PATH.as_path()

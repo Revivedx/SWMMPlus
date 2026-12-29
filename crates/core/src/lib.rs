@@ -18,6 +18,7 @@ pub mod modpack;
 pub mod mods;
 pub mod nup;
 pub mod origin;
+pub mod places;
 pub mod saves;
 pub mod settings;
 pub mod slim;

@@ -113,6 +113,9 @@ impl Search {
 }
 
 pub fn running_executable() -> Option<PathBuf> {
+    if crate::places::in_tests() {
+        return None;
+    }
     #[cfg(windows)]
     {
         crate::process::find_by_name(EXE_NAMES)
@@ -134,6 +137,9 @@ pub fn running_executable() -> Option<PathBuf> {
 }
 
 fn steam_libraries() -> Vec<PathBuf> {
+    if crate::places::in_tests() {
+        return Vec::new();
+    }
     let mut roots: Vec<PathBuf> = Vec::new();
     if cfg!(windows) {
         for var in ["ProgramFiles(x86)", "ProgramFiles"] {
@@ -141,7 +147,7 @@ fn steam_libraries() -> Vec<PathBuf> {
                 roots.push(PathBuf::from(dir).join("Steam"));
             }
         }
-    } else if let Some(home) = dirs2::home_dir() {
+    } else if let Some(home) = crate::places::home_dir() {
         roots.push(home.join(".steam/steam"));
         roots.push(home.join(".local/share/Steam"));
         roots.push(home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"));
@@ -184,6 +190,9 @@ fn local_drives() -> Vec<PathBuf> {
 }
 
 fn search_roots() -> Vec<(PathBuf, usize)> {
+    if crate::places::in_tests() {
+        return Vec::new();
+    }
     let mut roots: Vec<(PathBuf, usize)> = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         if let Some(parent) = dir.parent() {
@@ -194,10 +203,10 @@ fn search_roots() -> Vec<(PathBuf, usize)> {
     for library in steam_libraries() {
         roots.push((library, 2));
     }
-    for dir in [dirs2::download_dir(), dirs2::desktop_dir(), dirs2::document_dir()].into_iter().flatten() {
+    for dir in [crate::places::download_dir(), crate::places::desktop_dir(), crate::places::document_dir()].into_iter().flatten() {
         roots.push((dir, 2));
     }
-    if let Some(home) = dirs2::home_dir() {
+    if let Some(home) = crate::places::home_dir() {
         roots.push((home.join("Games"), 3));
         roots.push((home.join("Applications"), 2));
         roots.push((home, 1));
@@ -209,7 +218,7 @@ fn search_roots() -> Vec<(PathBuf, usize)> {
                 roots.push((PathBuf::from(dir), 2));
             }
         }
-        if let Some(dir) = dirs2::data_local_dir() {
+        if let Some(dir) = crate::places::data_local_dir() {
             roots.push((dir.join("Programs"), 2));
         }
         for drive in local_drives() {
@@ -278,7 +287,7 @@ pub fn data_root(config: &SavageWindSettings) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         let _ = exe_dir;
-        dirs2::home_dir().map(|h| h.join("Library/Application Support/local.savagewind"))
+        crate::places::home_dir().map(|h| h.join("Library/Application Support/local.savagewind"))
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -289,7 +298,7 @@ pub fn data_root(config: &SavageWindSettings) -> Option<PathBuf> {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .or_else(|| dirs2::home_dir().map(|h| h.join(".local/share")))
+            .or_else(|| crate::places::home_dir().map(|h| h.join(".local/share")))
             .map(|d| d.join("savagewind"))
     }
 }
@@ -657,7 +666,7 @@ pub fn cleanup_legacy(settings: &Settings) -> Vec<std::string::String> {
             Err(e) => log::warn!("Couldn't clear the persistent {OVERLAY_ENV}: {e:?}"),
         }
     }
-    if cfg!(target_os = "linux") {
+    if cfg!(target_os = "linux") && !crate::places::in_tests() {
         let _ = Command::new("systemctl").args(["--user", "unset-environment", OVERLAY_ENV]).status();
         let exe = settings.savage_wind.executable.clone();
         match crate::steam::update_shortcuts(OVERLAY_ENV, None, |path| {
@@ -795,6 +804,9 @@ pub fn open_configuration(settings: &Settings) -> Result<Child> {
 /// Whether SWMM's persistent SAVAGEWIND_ROMFS_OVERLAY is still set for the user (Windows: HKCU\Environment;
 /// elsewhere: its environment.d file).
 fn legacy_env_present() -> bool {
+    if crate::places::in_tests() {
+        return false;
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -808,13 +820,16 @@ fn legacy_env_present() -> bool {
     }
     #[cfg(not(windows))]
     {
-        dirs2::config_dir()
+        crate::places::config_dir()
             .map(|d| d.join("environment.d").join("60-savagewind-overlay.conf").exists())
             .unwrap_or(false)
     }
 }
 
 fn clear_persistent_env() -> Result<()> {
+    if crate::places::in_tests() {
+        anyhow_ext::bail!("Not from a test");
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -828,7 +843,7 @@ fn clear_persistent_env() -> Result<()> {
     }
     #[cfg(not(windows))]
     {
-        let file = dirs2::config_dir()
+        let file = crate::places::config_dir()
             .context("No config folder")?
             .join("environment.d")
             .join("60-savagewind-overlay.conf");
