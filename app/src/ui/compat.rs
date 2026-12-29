@@ -197,9 +197,12 @@ impl App {
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             let (filter_width, origin_width, test_width) = (170.0, 130.0, 190.0);
-            let search_width =
-                (ui.available_width() - filter_width - origin_width - test_width - 3.0 * ui.spacing().item_spacing.x).max(140.0);
-            super::chrome::search_box(ui, search_width, &mut state.query, &"Compat_Search".localize());
+            // (the rest grows with the texts of the language: as wide as it was the last time)
+            let rest_id = ui.id().with("compatRest");
+            let least = filter_width + origin_width + test_width + 3.0 * ui.spacing().item_spacing.x;
+            let rest = ui.data(|d| d.get_temp::<f32>(rest_id)).unwrap_or(least);
+            super::chrome::search_box(ui, (ui.available_width() - rest).max(140.0), &mut state.query, &"Compat_Search".localize());
+            let search_end = ui.min_rect().right();
             super::chrome::control_sized(ui, |ui| {
                 egui::ComboBox::from_id_source("compatOrigin")
                     .width(origin_width - 16.0)
@@ -232,6 +235,11 @@ impl App {
                 .clicked()
             {
                 self.do_update(Message::SelectCompatFile);
+            }
+            let now = ui.min_rect().right() - search_end;
+            if (now - rest).abs() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(rest_id, now));
+                ui.ctx().request_repaint();
             }
         });
         ui.add_space(8.0);
