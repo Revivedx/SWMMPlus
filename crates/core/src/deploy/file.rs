@@ -68,6 +68,11 @@ impl File {
         let old = from.join(self.name.as_str());
         let new = to.join(self.name.as_str());
         if old.exists() {
+            // The file there can be a hard link, left by the hard link method or made by the
+            // player: written into, it would change every other name it has, the storage's too.
+            if new.symlink_metadata().is_ok() {
+                std::fs::remove_file(&new)?;
+            }
             std::fs::copy(&old, &new)
                 .with_context(|| format!("Failed to deploy {} to {}", self.name, &new.display()))?;
             std::fs::File::options()
@@ -112,5 +117,32 @@ impl File {
             );
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_over_a_hard_link_leaves_its_other_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [from, to, other] = ["from", "to", "other"].map(|d| tmp.path().join(d));
+        for dir in [&from, &to, &other] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        let file = File::from(String::from("a.pack"));
+        std::fs::write(from.join("a.pack"), "new").unwrap();
+        std::fs::write(other.join("a.pack"), "someone else's").unwrap();
+        std::fs::hard_link(other.join("a.pack"), to.join("a.pack")).unwrap();
+        file.copy(&from, &to).unwrap();
+        assert_eq!(std::fs::read(to.join("a.pack")).unwrap(), b"new");
+        assert_eq!(std::fs::read(other.join("a.pack")).unwrap(), b"someone else's");
+
+        // The hard link method before, and copies now: the file there is the source itself
+        file.hard_link(&from, &to).unwrap();
+        file.copy(&from, &to).unwrap();
+        std::fs::write(to.join("a.pack"), "changed").unwrap();
+        assert_eq!(std::fs::read(from.join("a.pack")).unwrap(), b"new");
     }
 }
