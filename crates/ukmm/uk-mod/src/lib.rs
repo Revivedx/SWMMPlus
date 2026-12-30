@@ -350,10 +350,12 @@ impl std::fmt::Display for ModPlatform {
     }
 }
 
-/// The version of a package that doesn't say it: they do since UKMM 0.10.0.
+/// The version taken for a package that doesn't state it, which every one since UKMM 0.10.0 does.
+pub(crate) const UNSTATED_API: &str = "0.9.0";
+
 #[inline(always)]
 fn default_api() -> String {
-    "0.9.0".into()
+    UNSTATED_API.into()
 }
 
 #[allow(clippy::derive_partial_eq_without_eq)]

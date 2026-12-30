@@ -37,7 +37,8 @@ const MERGE_STATE_NAME: &str = "swmm-merge-state";
 /// First line of that file. Changed when folders merged by earlier versions have to be merged again: 2, their
 /// ResourceSizeTable could hold pack entries that crash the game once the mod is off (savage_wind.rs).
 /// 3, it kept the raised entries of mods turned off (#26).
-const MERGE_VERSION: &str = "merge 3\n";
+/// 4, files of packages made with an old UKMM were skipped, and some of the game's were lost (#43).
+const MERGE_VERSION: &str = "merge 4\n";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct OldPendingLog {

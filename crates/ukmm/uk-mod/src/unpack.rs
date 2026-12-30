@@ -42,7 +42,7 @@ use uk_content::{
 use uk_reader::{ResourceLoader, ResourceReader};
 use uk_util::PathExt as UkPathExt;
 
-use crate::{room::Room, Manifest, Meta, ModOption};
+use crate::{room::Room, Manifest, Meta, ModOption, UNSTATED_API};
 
 pub enum ZipData {
     Owned(Vec<u8>),
@@ -285,6 +285,8 @@ impl ModReader {
         let current_api = Version::parse(env!("CARGO_PKG_VERSION"))?;
         if current_api.major != mod_api.major {
             bail!("{name} build with unsupported UKMM version: {mod_api}")
+        } else if result.meta.api == UNSTATED_API {
+            // (ModUnpacker::unpack says so)
         } else if current_api.minor > mod_api.minor && current_api.major == 0 {
             log::warn!(
                 "{name} is from an older UKMM prerelease (v{mod_api}), compatibility not \
@@ -534,6 +536,12 @@ impl ModUnpacker {
 
     pub fn unpack(self) -> Result<DashMap<String, Option<u32>>> {
         RSTB_SIZE_HINTS.clear();
+        for mod_ in self.mods.iter().filter(|m| m.meta.api == UNSTATED_API) {
+            log::info!(
+                "The package of {} doesn't state its UKMM version, so it's read as one from before 0.10.0",
+                mod_.meta.name
+            );
+        }
         if !self.out_dir.exists() {
             fs::create_dir_all(&self.out_dir)?;
         }
