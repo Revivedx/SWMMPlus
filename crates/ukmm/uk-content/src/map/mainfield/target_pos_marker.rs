@@ -25,10 +25,10 @@ impl TargetPosMarker {
         .into()
     }
 
+    /// Whether it is a whole marker, and not what a mod changed in one that is no longer there. (One of the game's has
+    /// no name.)
     pub fn is_complete(&self) -> bool {
-        self.unique_name.is_some() &&
-            self.rotate.iter().all(|(c, _)| *c == 'X' || *c == 'Y' || *c == 'Z') &&
-            self.translate.iter().all(|(c, _)| *c == 'X' || *c == 'Y' || *c == 'Z')
+        [&self.rotate, &self.translate].iter().all(|v| ['X', 'Y', 'Z'].iter().all(|c| v.contains_key(c)))
     }
 }
 
@@ -94,5 +94,22 @@ impl Mergeable for TargetPosMarker {
             unique_name: diff.unique_name.clone()
                 .or_else(|| self.unique_name.clone()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use roead::byml::map;
+
+    use super::*;
+
+    #[test]
+    fn a_marker_without_a_name_is_whole() {
+        let at = |x: f32| -> Byml { map!("X" => Byml::Float(x), "Y" => Byml::Float(1.0), "Z" => Byml::Float(2.0)) };
+        let marker = |x| TargetPosMarker::try_from(&map!("Rotate" => at(0.0), "Translate" => at(x))).unwrap();
+        assert!(marker(1.0).is_complete());
+        assert_eq!(TargetPosMarker::try_from(&Byml::from(marker(1.0))).unwrap(), marker(1.0));
+        // (what a mod changed in one)
+        assert!(!marker(1.0).diff(&marker(3.0)).is_complete());
     }
 }
