@@ -847,13 +847,15 @@ impl ModUnpacker {
                         }
                         _ => None,
                     };
+                    // (a change made just now from a full copy is of today's sort, whatever UKMM packaged it)
+                    let stored_change = converted.is_none();
                     let res = converted.unwrap_or(res);
                     let fitted = match (&res, versions.front().and_then(|b| b.as_mergeable())) {
                         // (only a part of the recipe, with nothing in its shape that tells it from a whole one)
                         (
                             ResourceData::Mergeable(MergeableResource::Recipe(change)),
                             Some(MergeableResource::Recipe(base)),
-                        ) if made_before(mod_, 15) => {
+                        ) if stored_change && made_before(mod_, 15) => {
                             Ok(Some(MergeableResource::Recipe(Box::new(base.with_change(change)))))
                         }
                         // A change that was stored before its file had a type of its own.

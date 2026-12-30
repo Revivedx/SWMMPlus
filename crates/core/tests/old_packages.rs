@@ -154,14 +154,20 @@ fn old_recipe_keeps_the_rest() {
         ("Actor/Pack/Armor_002_Head.bactorpack", minicbor_ser::to_vec(&ResourceData::Sarc(SarcMap::from_binary(&game).unwrap())).unwrap()),
         (RECIPE, minicbor_ser::to_vec(&ResourceData::Mergeable(change)).unwrap()),
     ];
-    let merged = |name, api| {
-        let pack = remerge(name, api, (PACK, game.clone()), &[files.clone()]);
+    let merge = |name, api, files: &[(&'static str, Vec<u8>)]| {
+        let pack = remerge(name, api, (PACK, game.clone()), &[files.to_vec()]);
         Recipe::from_binary(Sarc::new(pack).unwrap().get_data(RECIPE).unwrap()).unwrap()
     };
+    let merged = |name, api| merge(name, api, &files);
     let whole = recipe(&[("Item_Ore_A", 1), ("Item_Ore_B", 5)]);
     assert_eq!(merged("recipe-none", None), whole);
     assert_eq!(merged("recipe-13", Some("0.13.0")), whole);
     assert_eq!(merged("recipe-15", Some("0.15.0")), recipe(&[("Item_Ore_B", 5)]));
+    // A full copy of the file is the whole recipe whatever the version: what it leaves out stays out.
+    let copy = recipe(&[("Item_Ore_B", 5)]).into_binary(Endian::Little);
+    let copy = vec![files[0].clone(), (RECIPE, minicbor_ser::to_vec(&ResourceData::Binary(copy)).unwrap())];
+    assert_eq!(merge("copy-13", Some("0.13.0"), &copy), recipe(&[("Item_Ore_B", 5)]));
+    assert_eq!(merge("copy-none", None, &copy), recipe(&[("Item_Ore_B", 5)]));
 }
 
 #[test]
