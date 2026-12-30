@@ -66,7 +66,7 @@ pub fn convert_dir(dir: &Path, romfs: Option<&crate::game_dir::GameDir>) -> Resu
             let size = uk_mod::zstd::bulk::Decompressor::upper_bound(&data).unwrap_or(data.len() * 1024);
             d.decompress(&data, size).ok().or_else(|| uk_mod::zstd::decode_all(data.as_slice()).ok())?
         };
-        minicbor_ser::from_slice::<ResourceData>(&raw).ok()
+        uk_content::stored::read_stored(&raw, None).ok()
     };
     let plain = |d: Vec<u8>| -> Result<Vec<u8>> {
         Ok(if d.starts_with(b"Yaz0") { roead::yaz0::decompress(&d).context("Broken Yaz0 data")? } else { d })

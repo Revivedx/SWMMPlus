@@ -3,6 +3,7 @@ use std::{
     collections::BTreeSet,
     io::{BufReader, Read, Write},
     ops::Deref,
+    panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -34,6 +35,7 @@ use uk_content::{
     platform_content, platform_prefixes,
     prelude::{Endian, Mergeable, Resource},
     resource::{MergeableResource, ResourceData, SarcMap},
+    stored::{read_stored, StoredError},
     util::{HashMap, IndexSet},
 };
 use uk_reader::{ResourceLoader, ResourceReader};
@@ -635,12 +637,20 @@ impl ModUnpacker {
                 for lang in langs.iter() {
                     if let Ok(packs) = mod_.get_versions(lang.message_path().as_str().as_ref()) {
                         for pack in packs {
-                            let Some(MergeableResource::MessagePack(version)) =
-                                minicbor_ser::from_slice::<ResourceData>(&pack)?.take_mergeable()
-                            else {
-                                bail!("Broken mod language pack at {}", lang);
-                            };
-                            *base = base.merge(&version);
+                            match guarded(|| read_stored(&pack, None))
+                                .unwrap_or_else(|e| Err(StoredError::Damaged(e)))
+                                .map(ResourceData::take_mergeable) {
+                                Ok(Some(MergeableResource::MessagePack(version))) => {
+                                    *base = base.merge(&version);
+                                }
+                                Ok(_) => {
+                                    log::warn!(
+                                        "Skipped the {lang} texts of {}: they aren't texts",
+                                        mod_.meta.name
+                                    );
+                                }
+                                Err(e) => warn_unreadable(&format!("the {lang} texts"), &mod_.meta, &e),
+                            }
                         }
                         break;
                     }
@@ -680,7 +690,13 @@ impl ModUnpacker {
         aoc: bool,
     ) -> Result<()> {
         let unpack_file = |file: &String| -> Result<()> {
-            let data = self.build_file(file.as_str(), aoc)?;
+            let data = match self.build_file(file.as_str(), aoc) {
+                Err(e) if e.is::<NoReadableCopy>() => {
+                    log::warn!("Left {file} out: {e}");
+                    return Ok(());
+                }
+                data => data?,
+            };
             let out_file = dir.join(file.as_str());
             out_file.parent().map(fs::create_dir_all).transpose()?;
             let mut writer = std::io::BufWriter::new(fs::File::create(&out_file)?);
@@ -788,17 +804,20 @@ impl ModUnpacker {
             }
         }
         let has_base = !versions.is_empty();
+        let mut names: Vec<&String> = vec![];
+        let mut skipped = false;
         for (data, mod_) in self
             .mods
             .iter()
             .filter_map(|mod_| {
                 mod_.get_versions(filepath.as_ref())
                     .ok()
-                    .map(|d| d.into_iter().map(|d| (d, &mod_.meta.name)))
+                    .map(|d| d.into_iter().map(|d| (d, &mod_.meta)))
             })
             .flatten()
         {
-            let res = minicbor_ser::from_slice::<ResourceData>(&data);
+            let base = versions.front().and_then(|b| b.as_mergeable());
+            let res = guarded(|| read_stored(&data, base)).unwrap_or_else(|e| Err(StoredError::Damaged(e)));
             drop(data);
             match res {
                 Ok(res) => {
@@ -807,34 +826,84 @@ impl ModUnpacker {
                     // a diff against the stock file instead of overriding it.
                     let converted = match (&res, versions.front().and_then(|b| b.as_mergeable())) {
                         (ResourceData::Binary(data), Some(base)) if has_base => {
-                            MergeableResource::from_binary(canon_path, data)
+                            guarded(|| {
+                                MergeableResource::from_binary(canon_path, data)
+                                    .ok()
+                                    .flatten()
+                                    .filter(|parsed| {
+                                        std::mem::discriminant(parsed) == std::mem::discriminant(base)
+                                    })
+                                    .map(|parsed| base.diff(&parsed))
+                            })
                                 .ok()
                                 .flatten()
-                                .filter(|parsed| {
-                                    std::mem::discriminant(parsed) == std::mem::discriminant(base)
-                                })
-                                .map(|parsed| {
+                                .map(|change| {
                                     log::info!(
-                                        "Merging the full copy of {canon} from {mod_} as changes"
+                                        "Merging the full copy of {canon} from {} as changes",
+                                        mod_.name
                                     );
-                                    ResourceData::Mergeable(base.diff(&parsed))
+                                    ResourceData::Mergeable(change)
                                 })
                         }
                         _ => None,
                     };
                     let res = converted.unwrap_or(res);
+                    let fitted = match (&res, versions.front().and_then(|b| b.as_mergeable())) {
+                        // (only a part of the recipe, with nothing in its shape that tells it from a whole one)
+                        (
+                            ResourceData::Mergeable(MergeableResource::Recipe(change)),
+                            Some(MergeableResource::Recipe(base)),
+                        ) if made_before(mod_, 15) => {
+                            Ok(Some(MergeableResource::Recipe(Box::new(base.with_change(change)))))
+                        }
+                        // A change that was stored before its file had a type of its own.
+                        (ResourceData::Mergeable(change), Some(base)) => {
+                            guarded(|| base.fit_change(canon_path, change))
+                                .and_then(|fitted| fitted.map_err(|e| format!("{e:#}")))
+                        }
+                        _ => Ok(None),
+                    };
+                    let res = match fitted {
+                        Ok(Some(change)) => ResourceData::Mergeable(change),
+                        Ok(None) => res,
+                        Err(e) => {
+                            warn_unreadable(&canon, mod_, &StoredError::UnknownShape(e));
+                            skipped = true;
+                            continue;
+                        }
+                    };
+                    let kind = std::mem::discriminant::<ResourceData>;
+                    if let Some(front) = versions.front().filter(|front| kind(front) != kind(&res)) {
+                        let kind = |res: &ResourceData| match res {
+                            ResourceData::Binary(_) => "plain data".to_string(),
+                            ResourceData::Mergeable(res) => res.to_string(),
+                            ResourceData::Sarc(_) => "an archive".to_string(),
+                        };
+                        log::warn!(
+                            "Skipped {canon} from {} because it's stored as {} and the {} is {}. The mod's package is \
+                             most likely too old.",
+                            mod_.name,
+                            kind(&res),
+                            if has_base { "game's" } else { "one of the mod before it" },
+                            kind(front),
+                        );
+                        skipped = true;
+                        continue;
+                    }
                     if let Some(res) = self.strip_stock_entries(&canon, has_base, res) {
                         versions.push_back(Arc::new(res));
+                        names.push(&mod_.name);
                     }
                 }
+                // One unreadable file shouldn't stop the whole deploy.
                 Err(e) => {
-                    // One unreadable file shouldn't stop the whole deploy.
-                    log::warn!(
-                        "Skipped {canon} from {mod_} because it couldn't be read ({e}). \
-                         Reinstalling the mod usually fixes this."
-                    );
+                    warn_unreadable(&canon, mod_, &e);
+                    skipped = true;
                 }
             }
+        }
+        if versions.is_empty() && skipped {
+            return Err(NoReadableCopy.into());
         }
         let base_version = versions
             .pop_front()
@@ -869,15 +938,25 @@ impl ModUnpacker {
                 }
             }
             ResourceData::Mergeable(base_res) => {
+                // (without a copy of the game's, the first mod's is the base)
+                let names = names.split_off(names.len() - versions.len());
                 let merged = versions
                     .into_iter()
-                    .fold(base_res.clone(), |mut res, version| {
-                        if let Some(mergeable) = version.as_mergeable() {
-                            res = res.merge(mergeable);
-                        }
-                        res
+                    .zip(&names)
+                    .fold(base_res.clone(), |res, (version, mod_)| {
+                        let Some(mergeable) = version.as_mergeable() else {
+                            return res;
+                        };
+                        guarded(|| res.merge(mergeable)).unwrap_or_else(|e| {
+                            log::warn!("Skipped {canon} from {mod_} because it couldn't be merged ({e})");
+                            res
+                        })
                     });
-                let data = merged.into_binary(self.endian);
+                let data = guarded(|| merged.into_binary(self.endian)).unwrap_or_else(|e| {
+                    let mods = names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ");
+                    log::warn!("Left {canon} without the changes of {mods}: it couldn't be written with them ({e})");
+                    base_res.clone().into_binary(self.endian)
+                });
                 if can_rstb && (is_modded || self.hashes.is_file_modded(&canon, &data, true)) {
                     rstb_val = Some(rstb::calc::estimate_from_slice_and_name(
                         &data,
@@ -943,6 +1022,63 @@ impl ModUnpacker {
             );
         }
         Ok(writer.to_binary())
+    }
+}
+
+/// Runs work on a mod's data, where a panic is that mod's fault and mustn't stop the other mods.
+fn guarded<T>(work: impl FnOnce() -> T) -> std::result::Result<T, std::string::String> {
+    catch_unwind(AssertUnwindSafe(work)).map_err(|e| {
+        e.downcast_ref::<std::string::String>()
+            .cloned()
+            .or_else(|| e.downcast_ref::<&'static str>().map(|s| s.to_string()))
+            .unwrap_or_else(|| "unknown error".into())
+    })
+}
+
+/// A file that the game doesn't have, and that no mod has in a way that can be read.
+#[derive(Debug)]
+struct NoReadableCopy;
+
+impl std::fmt::Display for NoReadableCopy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("no mod has a copy of it that can be read")
+    }
+}
+
+impl std::error::Error for NoReadableCopy {}
+
+/// Whether a mod's package was made with a version of UKMM before 0.`minor`.
+fn made_before(meta: &Meta, minor: u64) -> bool {
+    Version::parse(&meta.api).is_ok_and(|made| made.major == 0 && made.minor < minor)
+}
+
+fn warn_unreadable(file: &str, meta: &Meta, error: &StoredError) {
+    let name = &meta.name;
+    let newer = || {
+        let version = |v| Version::parse(v).ok();
+        let (made, ours) = (version(&meta.api)?, version(env!("CARGO_PKG_VERSION"))?);
+        Some((made.major, made.minor) > (ours.major, ours.minor))
+    };
+    match error {
+        StoredError::Damaged(_) => {
+            log::warn!(
+                "Skipped {file} from {name} because its data is damaged ({error}). Reinstalling the mod usually fixes this."
+            );
+        }
+        StoredError::UnknownShape(_) if newer() == Some(true) => {
+            log::warn!(
+                "Skipped {file} from {name} because the mod's package was made with a newer UKMM (v{}) ({error}). \
+                 Reinstalling the mod doesn't help: this needs a newer SWMM+.",
+                meta.api
+            );
+        }
+        StoredError::UnknownShape(_) => {
+            log::warn!(
+                "Skipped {file} from {name} because the mod's package is too old: the UKMM it was made with stored this \
+                 file in a way that can't be read any more ({error}). Reinstalling the mod doesn't help: this needs a newer \
+                 package of it."
+            );
+        }
     }
 }
 

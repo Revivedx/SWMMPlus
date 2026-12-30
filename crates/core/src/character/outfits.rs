@@ -65,7 +65,7 @@ impl Outfits {
         let read = || -> Result<Vec<u8>> {
             let path = format!("Model/{name}.sbfres");
             let data = reader.get_versions(Path::new(&path))?.pop().context("it isn't there")?;
-            let data = match minicbor_ser::from_slice::<ResourceData>(&data)? {
+            let data = match uk_content::stored::read_stored(&data, None)? {
                 ResourceData::Binary(d) => d.to_vec(),
                 ResourceData::Mergeable(MergeableResource::BinaryOverride(d)) => d.0.to_vec(),
                 _ => anyhow_ext::bail!("it isn't a model"),

@@ -21,3 +21,8 @@ Changes from d6a36e8:
   once and compared with the game's without keeping that one; and at most 256 MB of files are worked on at a time.
 - `uk-mod/src/unpack.rs`: merging the mods into the game's folder keeps to the same 256 MB of files at a time.
 - `uk-content/src/resource.rs`: `from_binary` keeps the data it is given instead of copying it.
+- `uk-content/src/stored.rs` (new), and `uk-mod/src/unpack.rs`, which reads the mods' files with it: packages made with
+  an old UKMM are read (SWMMPlus#43). BYML maps under their old name, `Hash`; model lists without numbers; the former
+  `CookData`, `LevelSensor` and `StatusEffectList`; recipes that hold only what changes; and a change to a file that had
+  no type of its own yet, like `MainField/Static`. What can't be read (the animation sequences of before UKMM 0.17.0, the
+  texts of 0.13.0) is left out, with a line that says why, and one mod's file no longer stops the whole merge.

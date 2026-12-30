@@ -182,6 +182,13 @@ impl Mergeable for Recipe {
     }
 }
 
+impl Recipe {
+    /// A change as UKMM stored it before 0.15.0, with only what differs, as the whole recipe that it stores today.
+    pub fn with_change(&self, change: &Self) -> Self {
+        Self(self.0.deep_merge(&change.0))
+    }
+}
+
 impl InfoSource for Recipe {
     fn update_info(&self, info: &mut roead::byml::Map) -> crate::Result<()> {
         if let Some(table) = self.0.get(String64::from("Normal0")) {

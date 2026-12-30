@@ -20,6 +20,7 @@ pub mod message;
 pub mod quest;
 pub mod resource;
 pub mod sound;
+pub mod stored;
 pub mod tips;
 pub mod util;
 pub mod worldmgr;

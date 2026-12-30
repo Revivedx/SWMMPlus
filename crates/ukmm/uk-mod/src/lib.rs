@@ -350,9 +350,10 @@ impl std::fmt::Display for ModPlatform {
     }
 }
 
+/// The version of a package that doesn't say it: they do since UKMM 0.10.0.
 #[inline(always)]
 fn default_api() -> String {
-    env!("CARGO_PKG_VERSION").into()
+    "0.9.0".into()
 }
 
 #[allow(clippy::derive_partial_eq_without_eq)]

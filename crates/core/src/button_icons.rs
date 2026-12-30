@@ -43,7 +43,7 @@ fn other_icons(font: &[u8]) -> bool {
 /// Whether a font archive as the mod stores it holds an icon font with other icons: the fonts that differ from the
 /// game's (FontArchive), or a whole archive stored as it is.
 fn resource_changes_icons(data: &[u8]) -> bool {
-    let Ok(resource) = minicbor_ser::from_slice::<ResourceData>(data) else {
+    let Ok(resource) = uk_content::stored::read_stored(data, None) else {
         return false;
     };
     let archive = match &resource {

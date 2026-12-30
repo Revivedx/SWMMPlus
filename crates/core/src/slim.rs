@@ -136,7 +136,7 @@ pub fn slim_mod(path: &Path, dump: &ResourceReader) -> Result<Slimmed> {
             }
         };
         drop(buf);
-        let Ok(res) = minicbor_ser::from_slice::<ResourceData>(&raw) else { continue };
+        let Ok(res) = uk_content::stored::read_stored(&raw, None) else { continue };
         drop(raw);  // (as big as the file or bigger, and some HD textures are over 300 MB)
         match res {
             ResourceData::Binary(data) => {

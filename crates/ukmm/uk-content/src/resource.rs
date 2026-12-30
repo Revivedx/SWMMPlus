@@ -435,16 +435,41 @@ impl Mergeable for MergeableResource {
             (Self::BinaryOverride(bin), _anything) => Self::BinaryOverride(bin.clone()),
             (_anything, Self::BinaryOverride(bin)) => Self::BinaryOverride(bin.clone()),
             _ => {
-                panic!(
-                    "Tried to merge incompatible resources: {} and {}",
-                    &self, &diff
-                )
+                log::error!("A change stored as {diff} can't be merged into {self}, so it's left out");
+                self.clone()
             }
         }
     }
 }
 
 impl MergeableResource {
+    /// A change to this file that is stored as another kind of resource, as a change of this file's own kind: a file that
+    /// a former version of UKMM knew only as "some BYML" can have a type of its own today. `None` where it already fits.
+    pub fn fit_change(&self, name: &Path, change: &MergeableResource) -> Result<Option<MergeableResource>> {
+        let kind = std::mem::discriminant::<MergeableResource>;
+        if kind(self) == kind(change)
+            || matches!(self, Self::BinaryOverride(_))
+            || matches!(change, Self::BinaryOverride(_))
+        {
+            return Ok(None);
+        }
+        let whole = self.clone().into_binary(Endian::Little);
+        let changed = match change {
+            Self::GenericByml(change) => match (Byml::from_binary(&whole)?, change.as_ref()) {
+                (base @ Byml::Map(_), change @ Byml::Map(_)) => base.merge(change).to_binary(Endian::Little.into()),
+                _ => anyhow::bail!("only a BYML map can be changed in part"),
+            },
+            Self::GenericAamp(change) => ParameterIO::from_binary(&whole)?.merge(change).to_binary(),
+            _ => anyhow::bail!("a change stored as {change} doesn't fit {self}"),
+        };
+        // (compared with this file as it's written, which can leave out entries that aren't complete)
+        match Self::from_binary(name, &whole)?.zip(Self::from_binary(name, &changed)?) {
+            Some((was, changed)) if kind(&changed) == kind(self) && kind(&was) == kind(self) => Ok(Some(was.diff(&changed))),
+            Some((_, Self::BinaryOverride(why))) => anyhow::bail!("{}", why.1),
+            _ => anyhow::bail!("a change stored as {change} doesn't fit {self}"),
+        }
+    }
+
     pub fn from_binary(name: &Path, data: &[u8]) -> Result<Option<MergeableResource>> {
         let result: Result<Option<MergeableResource>> = (|| -> Result<Option<MergeableResource>> {
             if ActorInfo::path_matches(name) {
@@ -884,6 +909,47 @@ impl ResourceData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn change_from_before_its_file_had_a_type() {
+        use roead::byml::map;
+        let name = Path::new("Aoc/0010/Map/MainField/Static.mubin");
+        let markers = |places: &[f32]| -> Byml {
+            let marker = |x: &f32| -> Byml {
+                let at = || -> Byml { map!("X" => Byml::Float(*x), "Y" => Byml::Float(1.0), "Z" => Byml::Float(2.0)) };
+                map!("Rotate" => at(), "Translate" => at(), "UniqueName" => Byml::String("Test".into()))
+            };
+            places.iter().map(marker).collect()
+        };
+        let file = |places: &[f32]| {
+            let mut file: crate::util::HashMap<_, Byml> = [
+                "FldObj_DLC_ShootingStarCollaborationAnchor", "KorokLocation", "LocationMarker", "LocationPointer",
+                "NonAutoGenArea", "NonAutoPlacement", "RoadNpcRestStation", "StartPos", "StaticGrudgeLocation",
+                "TeraWaterDisable", "TerrainHideCenterTag",
+            ]
+            .into_iter()
+            .map(|key| (key.into(), Byml::Array(vec![])))
+            .collect();
+            file.insert("TargetPosMarker".into(), markers(places));
+            let data = Byml::Map(file).to_binary(roead::Endian::Little);
+            MergeableResource::from_binary(name, &data).unwrap().unwrap()
+        };
+        let base = file(&[1.0, 2.0, 3.0]);
+        assert!(matches!(base, MergeableResource::MainStatic(_)));
+        let old = MergeableResource::GenericByml(Box::new(map!("TargetPosMarker" => markers(&[1.0, 3.0, 4.0]))));
+        // (it used to panic, and now it does nothing)
+        assert_eq!(base.merge(&old), base);
+        let change = base.fit_change(name, &old).unwrap().unwrap();
+        assert_eq!(base.merge(&change), file(&[1.0, 3.0, 4.0]));
+        // It's a change and no copy: what another mod added stays.
+        assert_eq!(file(&[1.0, 2.0, 3.0, 9.0]).merge(&change), file(&[1.0, 3.0, 9.0, 4.0]));
+        assert!(base.fit_change(name, &change).unwrap().is_none());
+        let broken = MergeableResource::GenericByml(Box::new(map!("TargetPosMarker" => Byml::I32(1))));
+        assert!(base.fit_change(name, &broken).is_err());
+        let list = MergeableResource::GenericByml(Box::new(Byml::Array(vec![])));
+        assert!(base.fit_change(name, &list).is_err());
+        assert!(base.fit_change(name, &MergeableResource::Tips(Default::default())).is_err());
+    }
 
     #[test]
     fn unreadable_resource_is_kept_as_is() {
