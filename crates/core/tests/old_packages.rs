@@ -241,3 +241,42 @@ fn texts_and_own_files_that_cant_be_read_are_left_out() {
     let text = |label: &str| format!("{:?}", merged.0["ActorType/Test"].entries[label].contents);
     assert!(text("A_Name").contains("New") && text("B_Name").contains("Same"));
 }
+
+/// uk-reader's list of the game's files lacks some that are in its packs. They stay in a pack that is built again.
+#[test]
+fn a_packs_files_that_arent_known_stay_the_games() {
+    let sarc = |files: &[(&str, &[u8])]| {
+        files.iter().fold(SarcWriter::new(roead::Endian::Little), |sarc, (name, data)| sarc.with_file(*name, data.to_vec())).to_binary()
+    };
+    let map = |pack: &[u8]| minicbor_ser::to_vec(&ResourceData::Sarc(SarcMap::from_binary(pack).unwrap())).unwrap();
+    const AIR_WALL: &str = "Actor/Pack/AirWallCreatureDynamic_Dungeon056.sbactorpack";
+    const PHYSICS: &str = "Actor/Physics/AirWallCreatureDynamic_Dungeon056.bphysics";
+    let air_wall = roead::yaz0::compress(sarc(&[(PHYSICS, b"the wall")]));
+    let dungeon = sarc(&[(AIR_WALL, &air_wall), ("NavMesh/CDungeon/Dungeon056/Dungeon056.shknm2", &roead::yaz0::compress(b"paths"))]);
+    let texts = sarc(&[("Message/Msg_USpt.product.ssarc", b"Yes")]);
+    let stored = |data: &[u8]| ("Actor/Pack/AirWallCreatureDynamic_Dungeon056.bactorpack", data.to_vec());
+    let added = sarc(&[(PHYSICS, b"the wall"), ("Actor/New.bin", b"new")]);
+    let new = minicbor_ser::to_vec(&ResourceData::Binary(b"new".to_vec())).unwrap();
+    for (name, pack, game, more) in [
+        ("pack", "Pack/Dungeon056.pack", &dungeon, vec![]),
+        ("pack-texts", "Pack/Bootup_USpt.pack", &texts, vec![]),
+        ("pack-cut", "Pack/Dungeon056.pack", &dungeon, vec![stored(&map(&air_wall)[..5])]),
+        // (this one is the mod's, and what the mod doesn't change in it is the game's)
+        ("pack-inner", "Pack/Dungeon056.pack", &dungeon, vec![stored(&map(&added)), ("Actor/New.bin", new.clone())]),
+    ] {
+        let changed = more.len() == 2;
+        let files: Vec<_> = [(pack, map(game))].into_iter().chain(more).collect();
+        let merged = remerge(name, None, (pack, game.clone()), &[files]);
+        let (merged, game) = (Sarc::new(merged).unwrap(), Sarc::new(game.as_slice()).unwrap());
+        assert_eq!(merged.len(), game.len(), "{name}");
+        for file in game.files() {
+            let data = merged.get_data(file.unwrap_name()).unwrap();
+            if changed && file.unwrap_name() == AIR_WALL {
+                let inner = Sarc::new(roead::yaz0::decompress(data).unwrap()).unwrap();
+                assert_eq!((inner.get_data(PHYSICS), inner.get_data("Actor/New.bin")), (Some(&b"the wall"[..]), Some(&b"new"[..])));
+            } else {
+                assert_eq!(data, file.data(), "{name}");
+            }
+        }
+    }
+}

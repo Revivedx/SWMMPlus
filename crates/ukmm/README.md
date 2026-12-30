@@ -26,3 +26,5 @@ Changes from d6a36e8:
   `CookData`, `LevelSensor` and `StatusEffectList`; recipes that hold only what changes; and a change to a file that had
   no type of its own yet, like `MainField/Static`. What can't be read (the animation sequences of before UKMM 0.17.0, the
   texts of 0.13.0) is left out, with a line that says why, and one mod's file no longer stops the whole merge.
+- `uk-mod/src/unpack.rs`: a file of a pack that the merge can't build stays as it is in the game's pack. `uk-reader`'s
+  list of the game's files lacks two of `Dungeon056.pack` and the Thai and Brazilian texts, which were lost.

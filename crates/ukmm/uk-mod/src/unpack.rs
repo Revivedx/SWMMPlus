@@ -1,5 +1,6 @@
 mod de;
 use std::{
+    cell::OnceCell,
     collections::BTreeSet,
     io::{BufReader, Read, Write},
     ops::Deref,
@@ -24,8 +25,8 @@ use parking_lot::Mutex;
 use path_slash::PathExt;
 use rayon::prelude::*;
 use roead::{
-    sarc::SarcWriter,
-    yaz0::{compress, compress_if},
+    sarc::{Sarc, SarcWriter},
+    yaz0::{compress, compress_if, decompress_if},
 };
 use serde::Serialize;
 use smartstring::alias::String;
@@ -690,14 +691,17 @@ impl ModUnpacker {
         aoc: bool,
     ) -> Result<()> {
         let unpack_file = |file: &String| -> Result<()> {
-            let data = match self.build_file(file.as_str(), aoc) {
-                Err(e) if e.is::<NoReadableCopy>() => {
-                    log::warn!("Left {file} out: {e}");
+            let out_file = dir.join(file.as_str());
+            let data = match self.build_file(file.as_str(), aoc, None) {
+                Ok(data) => data,
+                Err(e) => {
+                    log::warn!("Left {file} as it is in the game: {e}");
+                    if out_file.exists() {
+                        fs::remove_file(out_file)?;
+                    }
                     return Ok(());
                 }
-                data => data?,
             };
-            let out_file = dir.join(file.as_str());
             out_file.parent().map(fs::create_dir_all).transpose()?;
             let mut writer = std::io::BufWriter::new(fs::File::create(&out_file)?);
             writer.write_all(&compress_if(data.as_ref(), &out_file))?;
@@ -772,7 +776,8 @@ impl ModUnpacker {
         }
     }
 
-    fn build_file(&self, file: &str, aoc: bool) -> Result<Vec<u8>> {
+    /// `pack`: the one it is for, when it's inside one.
+    fn build_file(&self, file: &str, aoc: bool, pack: Option<&GamePack>) -> Result<Vec<u8>> {
         let mut versions = std::collections::VecDeque::with_capacity(
             (self.mods.len() as f32 / 2.).ceil() as usize,
         );
@@ -981,7 +986,7 @@ impl ModUnpacker {
                         res
                     });
                 let data = self
-                    .build_sarc(merged, aoc)
+                    .build_sarc(merged, aoc, &GamePack::new(file, &filepath, pack))
                     .with_context(|| jstr!("Failed to build SARC file {&file}"))?;
                 if can_rstb {
                     rstb_val = Some(rstb::calc::calc_from_size_and_name(
@@ -1008,13 +1013,20 @@ impl ModUnpacker {
         Ok(data)
     }
 
-    fn build_sarc(&self, sarc: SarcMap, aoc: bool) -> Result<Vec<u8>> {
+    fn build_sarc(&self, sarc: SarcMap, aoc: bool, pack: &GamePack) -> Result<Vec<u8>> {
         let mut writer = SarcWriter::new(self.endian.into()).with_min_alignment(sarc.alignment);
         for file in sarc.files.into_iter() {
-            let data = match self.build_file(&file, aoc) {
+            let data = match self.build_file(&file, aoc, Some(pack)) {
                 Ok(data) => data,
                 Err(e) => {
-                    log::warn!("Left {file} out of a SARC because it couldn't be built: {e:?}");
+                    match pack.get(&self.dump, &file) {
+                        Some(data) => {
+                            log::info!("Kept the game's own {file} in {}", pack.name);
+                            log::debug!("{e:?}");
+                            writer.add_file(file.as_str(), data);
+                        }
+                        None => log::warn!("Left {file} out of {} because it couldn't be built: {e:?}", pack.name),
+                    }
                     continue;
                 }
             };
@@ -1024,6 +1036,37 @@ impl ModUnpacker {
             );
         }
         Ok(writer.to_binary())
+    }
+}
+
+/// The game's own copy of a pack that is built again, for the files in it that can't be: uk-reader's list of the game's
+/// files doesn't have them all.
+struct GamePack<'a> {
+    name:  &'a str,
+    path:  &'a str,
+    outer: Option<&'a GamePack<'a>>,
+    data:  OnceCell<Option<Vec<u8>>>,
+}
+
+impl<'a> GamePack<'a> {
+    fn new(name: &'a str, path: &'a str, outer: Option<&'a GamePack<'a>>) -> Self {
+        Self { name, path, outer, data: OnceCell::new() }
+    }
+
+    /// A file inside it, as it is there.
+    fn get(&self, dump: &ResourceReader, file: &str) -> Option<Vec<u8>> {
+        let data = self.data.get_or_init(|| {
+            let outer = self.outer.and_then(|outer| outer.get(dump, self.name));
+            // (nor does the list have the Thai and the Brazilian texts' packs)
+            let listed = || dump.get_bytes_uncached(self.path).ok();
+            let found = || match self.path.strip_prefix("Aoc/0010/") {
+                Some(path) => dump.source().get_aoc_file_data(path.as_ref()).ok(),
+                None => dump.source().get_base_file_data(self.path.as_ref()).ok(),
+            };
+            let data = outer.or_else(listed).or_else(found)?;
+            Some(decompress_if(&data).into_owned())
+        });
+        Sarc::new(data.as_deref()?).ok()?.get_data(file).map(|data| data.to_vec())
     }
 }
 
