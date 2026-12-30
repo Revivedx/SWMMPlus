@@ -271,6 +271,8 @@ pub struct App {
     conflicts: RefCell<conflicts::ConflictCache>,
     compat: RefCell<compat::CompatState>,
     game_status: frame::GameStatus,
+    /// Play and Deploy merge the profile's mods first, as after an update that merges differently (needs_merge).
+    merge_waits: bool,
     /// When the .nup was last looked for (watch_nup); None while a thread is looking.
     nup_looked: Option<Instant>,
     focused: FocusedPane,
@@ -382,6 +384,7 @@ impl App {
             });
         }
         let temp_settings = core.settings().clone();
+        let merge_waits = core.deploy_manager().needs_merge();
         Self {
             selected: mods.first().cloned().into_iter().collect(),
             drag_index: None,
@@ -412,6 +415,7 @@ impl App {
             conflicts: Default::default(),
             compat: Default::default(),
             game_status: frame::GameStatus::check(&core),
+            merge_waits,
             nup_looked: Some(Instant::now()),
             focused: FocusedPane::None,
             error: None,
@@ -497,6 +501,8 @@ impl App {
         let rows = self.unapplied_rows.borrow();
         let rows = rows.get(&self.mods_profile).map(Vec::as_slice).unwrap_or_default();
         self.mods = mod_state::with_unapplied_rows(rows, manager.all_mods().collect());
+        drop(manager);
+        self.merge_waits = self.core.deploy_manager().needs_merge();
     }
 
     /// After the settings were saved: the changes that aren't applied yet stay, unless the profiles are now others.

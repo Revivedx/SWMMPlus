@@ -197,6 +197,16 @@ impl Manager {
         }
     }
 
+    /// Whether Play and Deploy would merge the profile's mods first: they changed, or this version merges differently
+    /// from the one that made the merged folder. A profile without mods in use has nothing to wait for.
+    pub fn needs_merge(&self) -> bool {
+        let Some(mod_manager) = self.mod_manager.upgrade() else {
+            return false;
+        };
+        let any = mod_manager.read().mods().next().is_some();
+        any && !self.merged_is_current()
+    }
+
     /// Merges the profile's mods again when its merged folder holds other ones: a profile switched to after its mods
     /// changed in another, or a folder from a version without the merge state. Deploying such a folder could hold
     /// files of mods turned off since, and crash the game on the title screen. Returns whether it merged.

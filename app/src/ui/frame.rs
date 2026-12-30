@@ -272,6 +272,11 @@ impl App {
             .unwrap_or_else(|| "Default".to_owned())
     }
 
+    /// (without the game's files there is no merge: then the status bar says that they're missing)
+    fn merge_waits(&self) -> bool {
+        self.merge_waits && self.game_status.ok
+    }
+
     fn status_text(&self) -> (Icon, String) {
         if self.busy.get() {
             let text = crate::logger::LOGGER
@@ -285,7 +290,7 @@ impl App {
         if pending > 0 {
             return (Icon::ListCheck, format!("{} {}", pending, "SW_Status_Pending".localize()));
         }
-        if self.core.deploy_manager().pending() {
+        if self.merge_waits() || self.core.deploy_manager().pending() {
             return (Icon::Publish, "SW_Status_DeployPending".localize().into_owned());
         }
         if !self.game_status.ok {
@@ -715,6 +720,15 @@ impl App {
             }
         } else {
             self.play_button(ui);
+            // (Play merges too: this is for who starts the game without SWMM+)
+            if self.merge_waits()
+                && ui
+                    .add_enabled(!self.busy.get(), egui::Button::new("Tab_Deploy".localize()))
+                    .on_hover_text("SW_Tip_Deploy".localize())
+                    .clicked()
+            {
+                self.do_update(Message::Deploy);
+            }
         }
     }
 

@@ -492,6 +492,7 @@ mod tests {
     /// And through a UKMM package made for Wii U.
     #[test]
     fn a_packages_option_looks_in_the_main_mods_files() {
+        let _turn = crate::util::TEMP_ROOT_TURN.lock();
         use uk_content::{prelude::Endian, resource::ResourceData};
         use uk_mod::{Meta, ModPlatform};
         let m = made(BC1, 256, 0x500, scene);

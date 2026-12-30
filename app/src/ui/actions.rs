@@ -797,6 +797,7 @@ impl App {
                     log::error!("{:?}", &error);
                     if self.install_queue.is_empty() {
                         self.busy.set(false);
+                        self.merge_waits = self.core.deploy_manager().needs_merge();
                         self.error = Some(error);
                     } else {
                         log::warn!("More operations in queue, stashing error and continuing…");

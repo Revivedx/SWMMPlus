@@ -245,4 +245,31 @@ mod tests {
         assert_eq!(names(&core), ["Good copy"]);
         assert!(!profiles.join("Good").exists());
     }
+
+    #[test]
+    fn mods_merged_by_another_version_wait_for_a_merge() {
+        let _turn = crate::util::TEMP_ROOT_TURN.lock();
+        let temp = tempfile::tempdir().unwrap();
+        write(temp.path().join("storage/profiles/Good/profile.yml"), EMPTY);
+        let core = start(temp.path(), "Good");
+        // A new SWMM+: nothing merged, and no mod to merge.
+        assert!(!core.deploy_manager().merged_is_current() && !core.deploy_manager().needs_merge());
+        let files = temp.path().join("mod");
+        write(
+            files.join("meta.yml"),
+            "api: 0.13.0\nname: Test\nversion: '1'\nauthor: Test\ncategory: Other\ndescription: ''\n\
+             platform: !Specific Switch\nurl: null\noption_groups: []\nmasters: {}\n",
+        );
+        write(files.join("manifest.yml"), "content: []\naoc: []\n");
+        let added = core.mod_manager().add(&files, None).unwrap();
+        assert!(added.enabled && core.deploy_manager().needs_merge());
+        core.deploy_manager().apply(None).unwrap();
+        assert!(!core.deploy_manager().needs_merge());
+        let state = temp.path().join("storage/profiles/Good/merged/swmm-merge-state");
+        let merged = std::fs::read_to_string(&state).unwrap();
+        write(state, &merged.replacen("merge ", "merge 0", 1));
+        assert!(core.deploy_manager().needs_merge());
+        core.mod_manager().set_enabled(added.hash(), false, None).unwrap();
+        assert!(!core.deploy_manager().needs_merge());
+    }
 }
