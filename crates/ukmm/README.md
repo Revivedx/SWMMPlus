@@ -28,3 +28,5 @@ Changes from d6a36e8:
   texts of 0.13.0) is left out, with a line that says why, and one mod's file no longer stops the whole merge.
 - `uk-mod/src/unpack.rs`: a file of a pack that the merge can't build stays as it is in the game's pack. `uk-reader`'s
   list of the game's files lacks two of `Dungeon056.pack` and the Thai and Brazilian texts, which were lost.
+- `uk-mod/src/unpack.rs`: a package that changes the units of the DLC's main field always counts `AocMainField.pack`,
+  which has them too, as one of its files. Old packages don't name it, and it kept the units of before.

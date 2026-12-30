@@ -25,6 +25,9 @@ use uk_reader::ResourceReader;
 const STATIC: &str = "Map/MainField/Static.smubin";
 /// Its name in a package.
 const STORED: &str = "Aoc/0010/Map/MainField/Static.mubin";
+/// The DLC's second copy of the main field's units, and one of its files.
+const FIELD: &str = "Pack/AocMainField.pack";
+const UNIT: &str = "Map/MainField/A-1/A-1_TeraTree.sblwp";
 /// Keeps the warnings, by the test game's name.
 struct Warnings(Mutex<Vec<std::string::String>>);
 
@@ -83,7 +86,7 @@ fn remerge(name: &str, api: Option<&str>, game: (&str, Vec<u8>), mods: &[Vec<(&s
     let root = std::env::temp_dir().join(format!("swmm-test-old-{}-{name}", std::process::id()));
     let (content, aoc) = platform_prefixes(Endian::Little);
     let (path, data) = game;
-    let dlc = path.starts_with("Map/MainField");
+    let dlc = path.starts_with("Map/MainField") || path == FIELD;
     let place = |root: PathBuf| root.join(if dlc { aoc } else { content }).join(path);
     fs::create_dir_all(root.join("game").join(content)).unwrap();
     write(place(root.join("game")), roead::yaz0::compress(data));
@@ -101,7 +104,8 @@ fn remerge(name: &str, api: Option<&str>, game: (&str, Vec<u8>), mods: &[Vec<(&s
                 ),
             );
             let mut manifest = Manifest::default();
-            if dlc { &mut manifest.aoc_files } else { &mut manifest.content_files }.insert(path.into());
+            if dlc { &mut manifest.aoc_files } else { &mut manifest.content_files }
+                .insert(if path == FIELD { UNIT } else { path }.into());
             for (path, data) in files {
                 if path.starts_with("Own/") {
                     manifest.content_files.insert((*path).into());
@@ -279,4 +283,19 @@ fn a_packs_files_that_arent_known_stay_the_games() {
             }
         }
     }
+}
+
+/// A package that changes the main field's units and doesn't name the pack that has them too.
+#[test]
+fn the_dlcs_pack_of_the_main_field_follows_its_units() {
+    let pack = SarcWriter::new(roead::Endian::Little)
+        .with_file(UNIT, roead::yaz0::compress(b"the game's trees"))
+        .with_file("Map/MainField/A-2/A-2_TeraTree.sblwp", roead::yaz0::compress(b"other trees"))
+        .to_binary();
+    let changed = minicbor_ser::to_vec(&ResourceData::Binary(b"the mod's trees".to_vec())).unwrap();
+    let files = vec![("Aoc/0010/Map/MainField/A-1/A-1_TeraTree.blwp", changed)];
+    let merged = Sarc::new(remerge("field", None, (FIELD, pack), &[files])).unwrap();
+    let get = |name| roead::yaz0::decompress(merged.get_data(name).unwrap()).unwrap();
+    assert_eq!(get(UNIT), b"the mod's trees");
+    assert_eq!(get("Map/MainField/A-2/A-2_TeraTree.sblwp"), b"other trees");
 }

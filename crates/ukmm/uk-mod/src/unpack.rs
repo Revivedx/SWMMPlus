@@ -270,7 +270,7 @@ impl ModReader {
 
     fn open_inner(path: &Path, options: Vec<ModOption>, peek: bool) -> Result<Self> {
         let path = path.to_path_buf();
-        let result = if path.is_file() {
+        let mut result = if path.is_file() {
             match peek {
                 true => ModReader::open_zipped_peek(path, options),
                 false => ModReader::open_zipped(path, options)
@@ -297,6 +297,12 @@ impl ModReader {
                 "{name} was made with a newer UKMM version (v{mod_api}), might contain \
                  incompatible features"
             )
+        }
+        // The DLC has the main field's units in this pack too, so it's made again with them (pack.rs). An old package
+        // doesn't name it.
+        let aoc_files = &mut result.manifest.aoc_files;
+        if aoc_files.iter().any(|f| f.starts_with("Map/MainField/")) {
+            aoc_files.insert("Pack/AocMainField.pack".into());
         }
         Ok(result)
     }
